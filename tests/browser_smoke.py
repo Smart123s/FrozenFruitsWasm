@@ -293,7 +293,7 @@ with sync_playwright() as p:
     page.keyboard.press("ArrowDown")
     page.keyboard.press("Enter")
     assert page.evaluate("__frozenCore.get_room()") == 1
-    assert page.locator("#practice").input_value() == "hub"
+    assert page.locator("#practice").input_value() == "hub1"
     assert page.evaluate("__frozenUI.progress.reduce((a,b)=>a+b,0)") == 2
     # Bank playback is tested separately with the pinned engine in slopgs_browser.py.
     assert page.locator("#sound-bank").count() == 1

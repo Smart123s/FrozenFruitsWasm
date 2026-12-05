@@ -1154,8 +1154,9 @@
   }
   function syncPractice() {
     if (!core) return;
+    const r = core.get_room();
     const v = ["game", "pause", "death"].includes(mode)
-      ? (core.get_room() > 4 ? String(core.get_room() - 4) : "hub")
+      ? (r > 4 ? String(r - 4) : "hub" + r)
       : "main";
     if ($("practice").value !== v) $("practice").value = v;
   }
@@ -1490,14 +1491,17 @@
       save();
       setMode("main");
       tryMusic();
-    } else if (v === "hub") {
+    } else if (/^hub([1-4])$/.test(v)) {
+      const h = +RegExp.$1;
       if (["main", "instructions", "quit"].includes(mode)) {
-        begin();
-        tryMusic();
-      } else {
-        core.leave_room();
-        launch();
+        new Uint8Array(core.memory.buffer, core.save_buffer(), 35).set(
+          progress,
+        );
+        persistProgress();
       }
+      core.select_hub(h);
+      launch();
+      tryMusic();
     } else {
       let i = +v;
       if (i) {

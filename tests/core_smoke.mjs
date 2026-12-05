@@ -464,6 +464,16 @@ assert.equal(c.enemy_tile(0), et);
   }
   assert.ok(bouncedUpLeft, "vertical ascent grazing block left edge bounces left");
 }
+buf.set(data);
+for (let h = 1; h <= 4; h++) {
+  c.select_hub(h);
+  assert.equal(c.get_room(), h);
+  assert.equal(c.get_practice(), 0);
+}
+c.select_hub(0);
+assert.equal(c.get_room(), 4);
+c.select_hub(5);
+assert.equal(c.get_room(), 4);
 console.log(
   "PASS: no WASM imports; 35 original maps; matching fruit, mismatched fruit, switch, bomb bounce, teleport, portal animation, skull destruction, ice speed/steering lock, water, spark directions, 44px zeppelin hitbox, guardian patrols/hoses, real hub tube, campaign star, save flag, and vertical side-probe collision.",
 );

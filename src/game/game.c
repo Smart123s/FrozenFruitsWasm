@@ -609,6 +609,15 @@ EXPORT void leave_room(void) {
   else
     new_game();
 }
+EXPORT void select_hub(int h) {
+  if (h < 1 || h > 4)
+    return;
+  practice = 0;
+  hub = h;
+  retx = h == 1 ? 10 : 1;
+  rety = h == 3 ? 12 : 17;
+  load(h, -1, -1);
+}
 EXPORT void practice_room(int n) {
   if (n < 1 || n > 35)
     return;
