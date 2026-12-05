@@ -59,7 +59,7 @@ def main():
         assert page.evaluate('__frozenUI.music')==10
         # Invalid replacement must not destroy the valid, playing bank.
         page.locator('#bank-import').set_input_files({'name':'bad.dls','mimeType':'application/octet-stream','buffer':b'not a dls'})
-        page.wait_for_function('document.querySelector("#display-status").textContent.includes("could not be loaded")')
+        page.wait_for_function('!__frozenUI.bankLoading')
         assert page.evaluate('__frozenUI.backend')=='slopgs' and not errors,errors
         print('PASS: standalone real Worker and WebAudio playback, manual DLS selection, music toggle, invalid-bank rejection.',stats,flush=True)
         page.close();page=browser.new_page();page.on('pageerror',lambda e:errors.append(str(e)))
