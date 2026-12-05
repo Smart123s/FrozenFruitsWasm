@@ -41,7 +41,7 @@ def setup_fixture(page, bank, short=False):
 def main():
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--bank',type=Path,required=True);ap.add_argument('--fixture-site',action='store_true');a=ap.parse_args()
     with sync_playwright() as p:
-        browser=p.chromium.launch(executable_path='/usr/bin/chromium',headless=True,args=['--no-sandbox','--disable-dev-shm-usage','--autoplay-policy=no-user-gesture-required'])
+        browser=p.chromium.launch(**({'executable_path':'/usr/bin/chromium'} if Path('/usr/bin/chromium').exists() else {}),headless=True,args=['--no-sandbox','--disable-dev-shm-usage','--autoplay-policy=no-user-gesture-required'])
         page=browser.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
         page.set_content((ROOT/'dist/single/index.html').read_text());page.wait_for_function('window.__frozenReady===true')
         assert page.evaluate('__frozenUI.backend')=='none'
@@ -49,12 +49,14 @@ def main():
         assert page.locator('#sound-bank').is_visible()
         page.wait_for_timeout(2200);stats=page.evaluate('__frozenUI.audioStats');assert stats['peak']>0 and stats['underruns']==0,stats
         assert page.evaluate('__frozenUI.track')==2
-        # Toggle the original music option off, then back on; no new audio while muted.
+        # Adjust the music level down to 0% (muted), then back up; no new audio while muted.
         for _ in range(4):page.keyboard.press('ArrowDown')
         assert page.evaluate('__frozenUI.selection')==5
-        page.keyboard.press('Enter');assert page.evaluate('__frozenUI.audio.paused')
+        for _ in range(10):page.keyboard.press('ArrowLeft')
+        assert page.evaluate('__frozenUI.music')==0 and page.evaluate('__frozenUI.audio.paused')
         n=page.evaluate('__frozenUI.audioStats.scheduledFrames');page.wait_for_timeout(250);assert page.evaluate('__frozenUI.audioStats.scheduledFrames')==n
-        page.keyboard.press('Enter');page.wait_for_function('!__frozenUI.audio.paused&&__frozenUI.audioStats.scheduledFrames>'+str(n))
+        page.keyboard.press('ArrowRight');page.wait_for_function('!__frozenUI.audio.paused&&__frozenUI.audioStats.scheduledFrames>'+str(n))
+        assert page.evaluate('__frozenUI.music')==10
         # Invalid replacement must not destroy the valid, playing bank.
         page.locator('#bank-import').set_input_files({'name':'bad.dls','mimeType':'application/octet-stream','buffer':b'not a dls'})
         page.wait_for_function('document.querySelector("#display-status").textContent.includes("could not be loaded")')

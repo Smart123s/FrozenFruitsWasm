@@ -26,6 +26,7 @@ class Player {
   constructor(context, report) {
     this.context=context;this.report=report;this.track=2;this.enabled=false;this.running=false;
     this.rpc=null;this.sources=new Set();this.epoch=0;this.bankEpoch=0;this.nextTime=0;
+    this.volume=1;this.gain=context.createGain();this.gain.gain.value=1;this.gain.connect(context.destination);
     this.stats={renderedFrames:0,scheduledFrames:0,peak:0,underruns:0,completed:0};
   }
   get paused(){return !this.running;}
@@ -41,6 +42,11 @@ class Player {
       if(epoch!==this.bankEpoch){rpc.dispose();return false;}
       this.stop();this.rpc?.dispose();this.rpc=rpc;this.start();return true;
     } catch(e){rpc.dispose();throw e;}
+  }
+  setVolume(v) {
+    this.volume=Math.max(0,Math.min(1,Number.isFinite(Number(v))?Number(v):1));
+    this.gain.gain.setValueAtTime(this.volume,this.context.currentTime);
+    if(this.volume<=0)this.setEnabled(false);
   }
   setEnabled(v) {this.enabled=!!v;if(v)this.start();else this.stop();}
   stop() {
@@ -73,7 +79,7 @@ class Player {
         const pcm=new Int16Array(block.pcm), buffer=this.context.createBuffer(2,frames,rate);
         const l=buffer.getChannelData(0),r=buffer.getChannelData(1);
         for(let i=0;i<frames;i++){l[i]=pcm[2*i]/32768;r[i]=pcm[2*i+1]/32768;this.stats.peak=Math.max(this.stats.peak,Math.abs(l[i]),Math.abs(r[i]));}
-        const node=this.context.createBufferSource();node.buffer=buffer;node.connect(this.context.destination);
+        const node=this.context.createBufferSource();node.buffer=buffer;node.connect(this.gain);
         if(this.nextTime<this.context.currentTime+.015){if(this.stats.scheduledFrames)this.stats.underruns++;this.nextTime=this.context.currentTime+.06;}
         node.start(this.nextTime);this.nextTime+=frames/rate;
         this.sources.add(node);node.onended=()=>{this.sources.delete(node);node.disconnect();};
@@ -82,7 +88,7 @@ class Player {
       if(finished){this.stats.completed++;track=track===11?1:track+1;loaded=false;}
     }
   }
-  dispose(){this.bankEpoch++;this.stop();this.rpc?.dispose();this.rpc=null;}
+  dispose(){this.bankEpoch++;this.stop();this.rpc?.dispose();this.rpc=null;this.gain.disconnect();}
 }
 return Player;
 })();
