@@ -127,14 +127,22 @@
     return p;
   }
   let progressByGame = { 1: loadGameProgress(1), 2: loadGameProgress(2) };
-  let progress = progressByGame[1];
   const volumeLevel = (v) =>
     typeof v === "boolean"
       ? (v ? 100 : 0)
       : v !== null && v !== "" && Number.isFinite(Number(v))
       ? clamp(Math.round(Number(v) / 10) * 10, 0, 100)
       : 100;
-  settings = { ...settings, ...read(settingKey, {}) };
+  const savedSettings = read(settingKey, {});
+  settings = { ...settings, ...savedSettings };
+  settings.game = Number(savedSettings.game ?? $("game-select").value) === 2
+    ? 2
+    : 1;
+  activeGame = settings.game;
+  let progress = progressByGame[activeGame];
+  if ($("game-select").value !== String(activeGame)) {
+    $("game-select").value = String(activeGame);
+  }
   settings.speed = clamp(
     Number.isFinite(Number(settings.speed))
       ? Math.round(Number(settings.speed) / 2) * 2
@@ -1517,6 +1525,8 @@
     if (!core || g === activeGame) return;
     save();
     activeGame = g;
+    settings.game = g;
+    updateSettings();
     atlas = atlases[g];
     progress = progressByGame[g];
     menuArtReady = false;
@@ -1797,16 +1807,25 @@
       Promise.all(assets.config.effects.map((n) => assets.get(n))),
     ]);
     core = w.instance.exports;
+    const selectedGame = Number($("game-select").value) === 2 ? 2 : 1;
+    if (selectedGame !== activeGame) {
+      activeGame = selectedGame;
+      settings.game = activeGame;
+      progress = progressByGame[activeGame];
+    }
     atlases = { 1: a, 2: a2 };
     levelBanks = { 1: bytes("levels.bin"), 2: bytes("levels2.bin") };
-    atlas = atlases[1];
+    atlas = atlases[activeGame];
     bg = b;
     skull = k;
     new Uint8Array(core.memory.buffer, core.level_buffer(), 39 * 481).set(
-      levelBanks[1],
+      levelBanks[activeGame],
     );
     new Uint8Array(core.memory.buffer, core.save_buffer(), 35).set(progress);
     core.new_game();
+    if (activeGame === 2) {
+      document.title = "Frozen Fruits 2 - Native WebAssembly";
+    }
     updateSettings();
     persistProgress();
     resizeViewport();
