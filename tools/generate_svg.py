@@ -459,21 +459,10 @@ def build_tilemap(game_num: int) -> str:
             )
         )
 
-    # Row 3: 44px-wide Green Zeppelins (42+43 facing LEFT, 44+45 facing RIGHT), Starbursts (46..50), Portals (51..55)
-    # 42+43: Zeppelin facing LEFT (x=0..44, y=90..120)
+    # Row 3: 44px-wide Green Zeppelins (42+43 facing RIGHT, 44+45 facing LEFT), Starbursts (46..50), Portals (51..55)
+    # 42+43: Zeppelin facing RIGHT (x=0..44, y=90..120)
     parts.append(
         '<svg x="0" y="90" width="44" height="30" viewBox="0 0 44 30">'
-        '<ellipse cx="22" cy="14" rx="18" ry="10.5" fill="#18e018" stroke="#083808" stroke-width="1.3"/>'
-        '<ellipse cx="20" cy="10" rx="12" ry="4" fill="#90ff88" opacity="0.55"/>'
-        '<path d="M4.5 14 H39.5 M8 9 H36 M8 19 H36" stroke="#0c780c" stroke-width="1"/>'
-        '<rect x="15" y="24" width="14" height="4.5" rx="1.2" fill="#f4ec38" stroke="#101010" stroke-width="1.1"/>'
-        '<polygon points="36,8 43,4 40,14 43,24 36,20" fill="#f4ec38" stroke="#101010" stroke-width="1"/>'
-        '<polygon points="5,11 1,14 5,17" fill="#f4ec38" stroke="#101010" stroke-width="0.9"/>'
-        "</svg>"
-    )
-    # 44+45: Zeppelin facing RIGHT (x=66..110, y=90..120)
-    parts.append(
-        '<svg x="66" y="90" width="44" height="30" viewBox="0 0 44 30">'
         '<g transform="translate(44,0) scale(-1,1)">'
         '<ellipse cx="22" cy="14" rx="18" ry="10.5" fill="#18e018" stroke="#083808" stroke-width="1.3"/>'
         '<ellipse cx="20" cy="10" rx="12" ry="4" fill="#90ff88" opacity="0.55"/>'
@@ -482,6 +471,17 @@ def build_tilemap(game_num: int) -> str:
         '<polygon points="36,8 43,4 40,14 43,24 36,20" fill="#f4ec38" stroke="#101010" stroke-width="1"/>'
         '<polygon points="5,11 1,14 5,17" fill="#f4ec38" stroke="#101010" stroke-width="0.9"/>'
         "</g></svg>"
+    )
+    # 44+45: Zeppelin facing LEFT (x=66..110, y=90..120)
+    parts.append(
+        '<svg x="66" y="90" width="44" height="30" viewBox="0 0 44 30">'
+        '<ellipse cx="22" cy="14" rx="18" ry="10.5" fill="#18e018" stroke="#083808" stroke-width="1.3"/>'
+        '<ellipse cx="20" cy="10" rx="12" ry="4" fill="#90ff88" opacity="0.55"/>'
+        '<path d="M4.5 14 H39.5 M8 9 H36 M8 19 H36" stroke="#0c780c" stroke-width="1"/>'
+        '<rect x="15" y="24" width="14" height="4.5" rx="1.2" fill="#f4ec38" stroke="#101010" stroke-width="1.1"/>'
+        '<polygon points="36,8 43,4 40,14 43,24 36,20" fill="#f4ec38" stroke="#101010" stroke-width="1"/>'
+        '<polygon points="5,11 1,14 5,17" fill="#f4ec38" stroke="#101010" stroke-width="0.9"/>'
+        "</svg>"
     )
 
     # 46..50: Starburst frame 1; 60..64: Starburst frame 2
