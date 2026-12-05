@@ -46,6 +46,15 @@ jobs:
           node --version
           cc --version
 
+      - name: Cache downloaded assets
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/Fruits_setup.exe
+            .cache/Fruits2_setup.exe
+            .cache/windows/gm.dls
+          key: downloaded-assets-${{ hashFiles('downloads.json') }}
+
       - name: Download and verify external resources
         run: |
           python tools/installer.py
