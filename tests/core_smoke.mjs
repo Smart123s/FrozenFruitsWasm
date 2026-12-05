@@ -396,6 +396,22 @@ tick(300);
 assert.equal(c.enemy_x(0), ex);
 assert.equal(c.enemy_y(0), ey);
 assert.equal(c.enemy_tile(0), et);
+// Portal animation offsets: 46..50 cycle 0..29 at UNIT px/s; non-portals return -1.
+{
+  fixture([[10, 10, 35], [5, 5, 46], [18, 5, 51], [3, 3, 22]]);
+  const pidx = 5 * 24 + 5;
+  const eidx = 5 * 24 + 18;
+  const p0 = c.portal_offset(pidx);
+  assert.ok(p0 >= 0 && p0 < 30, "entry portal has valid initial phase");
+  assert.equal(c.portal_offset(eidx), -1, "exit portal is static");
+  assert.equal(c.portal_offset(0), -1, "non-portal tile returns -1");
+  const seen = new Set([p0]);
+  for (let i = 0; i < 45; i++) {
+    c.tick(0, 1 / 60);
+    seen.add(c.portal_offset(pidx));
+  }
+  assert.ok(seen.size >= 25, "portal offset advances and cycles through 0..29");
+}
 console.log(
-  "PASS: no WASM imports; 35 original maps; matching fruit, mismatched fruit, switch, bomb bounce, teleport, skull destruction, ice speed/steering lock, water, spark directions, 44px zeppelin hitbox, guardian patrols/hoses, real hub tube, campaign star and save flag.",
+  "PASS: no WASM imports; 35 original maps; matching fruit, mismatched fruit, switch, bomb bounce, teleport, portal animation, skull destruction, ice speed/steering lock, water, spark directions, 44px zeppelin hitbox, guardian patrols/hoses, real hub tube, campaign star and save flag.",
 );

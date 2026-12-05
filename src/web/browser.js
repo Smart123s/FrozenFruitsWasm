@@ -434,7 +434,6 @@
     }
     if (t === 34 || range(t, 46, 50)) {
       backdrop(sc, b, x, y);
-      if (t !== 34) tile(sc, t, x * 33, y * 30, atlas);
       return;
     }
     tile(sc, t, x * 33, y * 30);
@@ -986,6 +985,22 @@
     ctx.drawImage(scene, cx, cy, viewW, viewH, 0, 0, viewW, viewH);
     ctx.save();
     ctx.translate(-cx, -cy);
+    for (let i = 0; i < 480; i++) {
+      let off = core.portal_offset(i);
+      if (off >= 0) {
+        crop(
+          ctx,
+          atlas,
+          mapCache[i],
+          0,
+          off,
+          33,
+          30,
+          (i % 24) * 33,
+          Math.floor(i / 24) * 30,
+        );
+      }
+    }
     for (let i = 0; i < core.enemy_count(); i++) {
       let t = core.enemy_tile(i);
       if (t >= 0) {

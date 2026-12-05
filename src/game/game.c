@@ -8,7 +8,7 @@
 #define EXPORT __attribute__((visibility("default")))
 typedef unsigned char u8;
 typedef unsigned int u32;
-static u8 levels[39 * 481], map[N], solved[35];
+static u8 levels[39 * 481], map[N], solved[35], portal_seed[N];
 static const int order[39] = {1,  2,  3,  4,  14, 15, 16, 17, 18, 11,
                               12, 13, 5,  6,  7,  8,  9,  10, 19, 20,
                               21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
@@ -160,6 +160,8 @@ static void load(int r, int sx, int sy) {
     map[i] = t;
     if (isfruit(t))
       fruits++;
+    if (between(t, 46, 50))
+      portal_seed[i] = (u8)(randn() % 30);
     if (between(t, 35, 40)) {
       spawn(i % W, i / W, t - 35);
       map[i] = 34;
@@ -527,6 +529,11 @@ EXPORT u8 *level_buffer(void) { return levels; }
 EXPORT u8 *save_buffer(void) { return solved; }
 EXPORT int get_room(void) { return room; }
 EXPORT int get_map(int i) { return i >= 0 && i < N ? map[i] : 34; }
+EXPORT int portal_offset(int i) {
+  if (i < 0 || i >= N || !between(map[i], 46, 50))
+    return -1;
+  return ((int)(clockt * UNIT) + portal_seed[i]) % 30;
+}
 EXPORT int get_background(void) { return background; }
 EXPORT int get_stars(void) { return countstars(); }
 EXPORT int get_fruits(void) { return fruits; }
