@@ -223,6 +223,59 @@
     bankAttempted = false,
     bankLoading = false,
     bankRequest = 0;
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  let iosAudio = null;
+  function silentWavUri() {
+    const samples = 4000,
+      len = 44 + samples,
+      b = new Uint8Array(len),
+      d = new DataView(b.buffer);
+    const str = (o, s) => {
+      for (let i = 0; i < s.length; i++) b[o + i] = s.charCodeAt(i);
+    };
+    str(0, "RIFF");
+    d.setUint32(4, len - 8, true);
+    str(8, "WAVEfmt ");
+    d.setUint32(16, 16, true);
+    d.setUint16(20, 1, true);
+    d.setUint16(22, 1, true);
+    d.setUint32(24, 8000, true);
+    d.setUint32(28, 8000, true);
+    d.setUint16(32, 1, true);
+    d.setUint16(34, 8, true);
+    str(36, "data");
+    d.setUint32(40, samples, true);
+    b.fill(128, 44);
+    let s = "";
+    for (let i = 0; i < len; i++) s += String.fromCharCode(b[i]);
+    return "data:audio/wav;base64," + btoa(s);
+  }
+  function primeIOSAudio() {
+    if (!isIOS || mode === "quit" || (!settings.music && !settings.sound)) return;
+    if (!iosAudio) {
+      iosAudio = document.createElement("audio");
+      iosAudio.setAttribute("playsinline", "");
+      iosAudio.playsInline = true;
+      iosAudio.loop = true;
+      iosAudio.preload = "auto";
+      iosAudio.src = silentWavUri();
+    }
+    if (iosAudio.paused) iosAudio.play().catch(() => {});
+  }
+  function syncIOSAudio() {
+    if (!iosAudio) return;
+    if (document.hidden || mode === "quit" || (!settings.music && !settings.sound)) {
+      if (!iosAudio.paused) iosAudio.pause();
+    }
+  }
+  function ensureAudioSession() {
+    try {
+      if (navigator.audioSession && navigator.audioSession.type !== "playback") {
+        navigator.audioSession.type = "playback";
+      }
+    } catch {}
+  }
   function audioContext() {
     if (!soundCtx) {
       soundCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -306,6 +359,7 @@
   }
   function unlockAudio() {
     musicUnlocked = true;
+    primeIOSAudio();
     try {
       let ac = audioContext();
       ac.resume().then(() => {
@@ -1386,8 +1440,11 @@
         setMode("quit");
         if (document.fullscreenElement) {
           document.exitFullscreen().catch(() => {});
+        } else if (document.webkitFullscreenElement) {
+          document.webkitExitFullscreen?.();
         }
         stopMIDI();
+        syncIOSAudio();
       }
       return;
     }
@@ -1622,7 +1679,15 @@
     syncStartInput();
   });
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden && mode === "game" && core?.get_status() === 0) pause();
+    if (document.hidden) {
+      if (mode === "game" && core?.get_status() === 0) pause();
+      syncIOSAudio();
+    } else {
+      if (soundCtx && soundCtx.state !== "running") {
+        soundCtx.resume().catch(() => {});
+      }
+      primeIOSAudio();
+    }
   });
   document.addEventListener("pointerdown", unlockAudio, { capture: true });
   function canvasPoint(e) {
@@ -1720,7 +1785,6 @@
   }
   // Pause on visibility loss even if a touch is held; never leave stuck inputs.
   addEventListener("pagehide", clearTouches);
-  $("touch-fullscreen").onclick = fullscreen;
   try {
     let [w, a, a2, b, k] = await Promise.all([
       assets.get("game.wasm").then((b) => WebAssembly.instantiate(b, {})),

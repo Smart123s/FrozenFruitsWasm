@@ -91,14 +91,6 @@ canvas {
   place-items: center;
   background: #101411;
 }
-.touch-exit {
-  display: none;
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  z-index: 2;
-  touch-action: manipulation;
-}
 .touch-hint {
   display: none;
 }
@@ -119,9 +111,6 @@ canvas {
 }
 @media (any-pointer:coarse) {
   .touch-hint {
-    display: block;
-  }
-  .stage:fullscreen:not([data-mode="game"]) .touch-exit {
     display: block;
   }
 }

@@ -193,9 +193,11 @@ with sync_playwright() as p:
     mask(0)
     tap(0.5, 0.05)
     page.wait_for_function('__frozenUI.mode==="pause"')
-    assert page.locator("#touch-fullscreen").is_visible()
-    page.locator("#touch-fullscreen").tap()
-    page.wait_for_function("!document.fullscreenElement")
+    assert page.locator("#touch-fullscreen").count() == 0
+    tap_row(8)
+    page.wait_for_function('__frozenUI.mode==="main"')
+    tap_row(9)
+    page.wait_for_function('__frozenUI.mode==="quit"&&!document.fullscreenElement')
     assert not errors, errors
     print(
         "PASS: exact 1px alternating atlas stripes and continuous selected scale row at 50-200%; actual Chromium touch events, full-height steering, start handshake, combined thrust/steer, multiple fingers per zone, drag, cancellation, pause, +/- settings, real movement and fullscreen.",
