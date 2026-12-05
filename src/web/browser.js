@@ -42,15 +42,15 @@ function tryMusic(){if(!settings.music||mode==='quit')return;player().setEnabled
 function unlockAudio(){musicUnlocked=true;try{let ac=audioContext();ac.resume().then(()=>{tryMusic();if(!bankAttempted&&settings.music&&mode!=='quit')tryDefaultBank();}).catch(()=>{});}catch{}}
 function updateSettings(){store(settingKey,settings);}
 function toggleMusic(){settings.music=!settings.music;if(settings.music){tryMusic();unlockAudio();}else stopMIDI();updateSettings();}
-async function activateBank(buffer,name,request){
+async function activateBank(buffer,name,request,fromAssets=false){
  if(request!==bankRequest)return;let p=player();const ok=await p.loadBank(buffer);if(!ok||request!==bankRequest)return;
- $('sound-bank').textContent='Load Windows soundfont (active)';notice('Music: '+name+' | SlopGS WASM, 22050 Hz');tryMusic();
+ $('sound-bank').hidden=fromAssets;$('sound-bank').textContent='Load Windows soundfont (active)';notice('Music: '+name+' | SlopGS WASM, 22050 Hz');tryMusic();
 }
 async function tryDefaultBank(){
  if(bankAttempted)return;bankAttempted=true;
  if(!assets.config.siteBank){notice('Load Windows soundfont (gm.dls) to enable MIDI music.');return;}
  const request=++bankRequest;bankLoading=true;
- try{let b=await fetch(assets.path('gm.dls'));if(!b.ok)throw Error('HTTP '+b.status);await activateBank(await b.arrayBuffer(),'gm.dls',request);}
+ try{let b=await fetch(assets.path('gm.dls'));if(!b.ok)throw Error('HTTP '+b.status);await activateBank(await b.arrayBuffer(),'gm.dls',request,true);}
  catch(e){if(request===bankRequest)notice('Windows soundfont not available on this site. Load your local gm.dls to enable music.');}
  finally{if(request===bankRequest)bankLoading=false;}
 }
@@ -153,7 +153,8 @@ function resizeViewport(){const fs=document.fullscreenElement===stage,rect=stage
  // Uniform scaling: fit the logical viewport to the screen, never stretch it.
  if(fs){const f=Math.min(rect.width/logicalW,rect.height/logicalH);cvs.style.width=(logicalW*f)+'px';cvs.style.height=(logicalH*f)+'px';cvs.style.maxWidth='100%';}else{cvs.style.width='';cvs.style.height='';cvs.style.maxWidth='';}if(core&&(resetCamera||cameraResize))updateCamera(0);
 }
-function render(){if(!core)return;hitRows=[];const menu=mode!=='game',bw=menu?displayBaseW:logicalW,bh=menu?480:logicalH;if(cvs.width!==bw||cvs.height!==bh){cvs.width=bw;cvs.height=bh;}ctx.imageSmoothingEnabled=false;ctx.setTransform(bw/logicalW,0,0,bh/logicalH,0,0);ctx.fillStyle='#000';ctx.fillRect(0,0,logicalW,logicalH);ctx.save();
+function syncPractice(){if(!core)return;const v=(['game','pause','death'].includes(mode)&&core.get_practice()&&core.get_room()>4)?String(core.get_room()-4):'';if($('practice').value!==v)$('practice').value=v;}
+function render(){if(!core)return;syncPractice();hitRows=[];const menu=mode!=='game',bw=menu?displayBaseW:logicalW,bh=menu?480:logicalH;if(cvs.width!==bw||cvs.height!==bh){cvs.width=bw;cvs.height=bh;}ctx.imageSmoothingEnabled=false;ctx.setTransform(bw/logicalW,0,0,bh/logicalH,0,0);ctx.fillStyle='#000';ctx.fillRect(0,0,logicalW,logicalH);ctx.save();
  if(['main','instructions','quit'].includes(mode)){
   const footer=mainBackground();
   if(mode==='instructions'){
@@ -186,7 +187,7 @@ if(mode==='pause'||mode==='death'){if(i===0&&mode==='pause')setMode('game');else
 function moveSelection(d){const low=mode==='death'?1:0,hi=mode==='main'?8:mode==='pause'||mode==='death'?7:0;selection=low+(selection-low+d+hi-low+1)%(hi-low+1);playSound('bleep1.wav');}
 async function fullscreen(){try{if(document.fullscreenElement){await document.exitFullscreen();}else if(stage.requestFullscreen){await stage.requestFullscreen();}else throw Error('This browser does not support element fullscreen.');}catch(e){$('display-status').textContent='Fullscreen unavailable: '+e.message;}cvs.focus({preventScroll:true});}
 $('fullscreen').onclick=()=>{unlockAudio();fullscreen();};document.addEventListener('fullscreenchange',()=>{$('fullscreen').textContent=document.fullscreenElement?'Exit fullscreen':'Fullscreen';resizeViewport();cvs.focus({preventScroll:true});render();});addEventListener('resize',()=>{resizeViewport();render();});
-$('practice').onchange=e=>{let i=+e.target.value;if(i&&core){unlockAudio();core.practice_room(i);launch();}e.target.value='';};for(let i=1;i<=35;i++){let o=document.createElement('option');o.value=i;o.textContent='Room '+i;$('practice').append(o);}
+$('practice').onchange=e=>{let i=+e.target.value;if(i&&core){unlockAudio();core.practice_room(i);launch();}else syncPractice();};for(let i=1;i<=35;i++){let o=document.createElement('option');o.value=i;o.textContent='Room '+i;$('practice').append(o);}
 // A quick tap can occur between fixed simulation ticks. Forward thrust
 // edges with zero elapsed time so the original start handshake is reliable.
 function syncStartInput(){if(core&&mode==='game'&&core.get_waiting())core.tick(keys|touch,0);}

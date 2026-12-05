@@ -46,6 +46,7 @@ def main():
         page.set_content((ROOT/'dist/single/index.html').read_text());page.wait_for_function('window.__frozenReady===true')
         assert page.evaluate('__frozenUI.backend')=='none'
         page.keyboard.press('ArrowDown');page.locator('#bank-import').set_input_files(str(a.bank));page.wait_for_function('__frozenUI.backend==="slopgs"&&__frozenUI.audioStats.scheduledFrames>0')
+        assert page.locator('#sound-bank').is_visible()
         page.wait_for_timeout(2200);stats=page.evaluate('__frozenUI.audioStats');assert stats['peak']>0 and stats['underruns']==0,stats
         assert page.evaluate('__frozenUI.track')==2
         # Toggle the original music option off, then back on; no new audio while muted.
@@ -71,6 +72,7 @@ def main():
         if a.fixture_site:
             before=page.evaluate('requests');assert not any(x.endswith(('.mid','.dls','msgs.wasm','slopgs-worker.js')) for x in before),before
         page.keyboard.press('ArrowDown');page.wait_for_function('__frozenUI.backend==="slopgs"&&__frozenUI.audioStats.scheduledFrames>0');page.wait_for_timeout(700)
+        assert not page.locator('#sound-bank').is_visible()
         if a.fixture_site:
             after=page.evaluate('requests');assert [x for x in after if x.endswith('.mid')]==['assets/original/midi/track02.mid'],after
             assert 'assets/gm.dls' in after and 'assets/msgs.wasm' in after,after
