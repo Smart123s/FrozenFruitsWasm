@@ -412,6 +412,58 @@ assert.equal(c.enemy_tile(0), et);
   }
   assert.ok(seen.size >= 25, "portal offset advances and cycles through 0..29");
 }
+// Vertical movement with vx == 0 must still check side probes so the ball
+// cannot clip halfway through blocks when misaligned horizontally.
+{
+  // Moving down with right side overlapping block at (11, 10) [X: 363..396).
+  fixture([[10, 7, 35], [11, 10, 7], [3, 3, 22]]);
+  while (c.get_x() < 352) tick(1, 2);
+  while (c.get_vx() !== 0) tick(1, 0);
+  assert.ok(c.get_x() >= 357 && c.get_x() < 363, "center left of block");
+  assert.ok(c.get_y() < 290, "still above block");
+  let bouncedLeft = false;
+  for (let i = 0; i < 200; i++) {
+    tick(1, 0);
+    if (c.get_vx() < 0) {
+      bouncedLeft = true;
+      break;
+    }
+  }
+  assert.ok(bouncedLeft, "vertical descent grazing block left edge bounces left");
+
+  // Moving down with left side overlapping block at (9, 10) [X: 297..330).
+  fixture([[10, 7, 35], [9, 10, 7], [3, 3, 22]]);
+  while (c.get_x() > 339) tick(1, 1);
+  while (c.get_vx() !== 0) tick(1, 0);
+  assert.ok(c.get_x() > 330 && c.get_x() <= 337, "center right of block");
+  assert.ok(c.get_y() < 290, "still above block");
+  let bouncedRight = false;
+  for (let i = 0; i < 200; i++) {
+    tick(1, 0);
+    if (c.get_vx() > 0) {
+      bouncedRight = true;
+      break;
+    }
+  }
+  assert.ok(bouncedRight, "vertical descent grazing block right edge bounces right");
+
+  // Moving up with right side overlapping block at (11, 8) [X: 363..396).
+  fixture([[10, 11, 35], [10, 12, 7], [11, 12, 7], [11, 8, 7], [3, 3, 22]]);
+  while (c.get_vy() > 0) tick(1, 0);
+  while (c.get_x() < 352) tick(1, 2);
+  while (c.get_vx() !== 0) tick(1, 0);
+  assert.ok(c.get_x() >= 357 && c.get_x() < 363, "center left of upper block");
+  assert.ok(c.get_y() > 280 && c.get_vy() < 0, "moving up below upper block");
+  let bouncedUpLeft = false;
+  for (let i = 0; i < 200; i++) {
+    tick(1, 0);
+    if (c.get_vx() < 0) {
+      bouncedUpLeft = true;
+      break;
+    }
+  }
+  assert.ok(bouncedUpLeft, "vertical ascent grazing block left edge bounces left");
+}
 console.log(
-  "PASS: no WASM imports; 35 original maps; matching fruit, mismatched fruit, switch, bomb bounce, teleport, portal animation, skull destruction, ice speed/steering lock, water, spark directions, 44px zeppelin hitbox, guardian patrols/hoses, real hub tube, campaign star and save flag.",
+  "PASS: no WASM imports; 35 original maps; matching fruit, mismatched fruit, switch, bomb bounce, teleport, portal animation, skull destruction, ice speed/steering lock, water, spark directions, 44px zeppelin hitbox, guardian patrols/hoses, real hub tube, campaign star, save flag, and vertical side-probe collision.",
 );

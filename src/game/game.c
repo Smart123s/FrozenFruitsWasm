@@ -347,7 +347,7 @@ static int contact(int tx, int ty) {
    the same block twice. */
 static int collision(float a, float b, int axis, int dir) {
   int tx = fl((a + (axis == 0 ? (dir > 0 ? 7 : -8) : (dir > 0 ? -1 : 0))) / TW),
-      ty = fl((b + (axis == 1 ? (dir > 0 ? 8 : -7) : 0)) / TH);
+      ty = fl((b + (axis == 1 ? (dir > 0 ? 8 : -7) : (dir > 0 ? 1 : 0))) / TH);
   int c = contact(tx, ty);
   if (c || axis == 1)
     return c;
@@ -704,40 +704,66 @@ EXPORT void tick(int keys, float dt) {
     ny = 8;
   if (ny > H * TH - 8)
     ny = H * TH - 8;
+  x = nx;
+  y = ny;
   hitice = 0;
-  int c = vx == 0 ? 0 : collision(nx, y, 0, vx >= 0 ? 1 : -1);
+  int c = collision(x, y, 0, -1);
   if (c == 2 || status == 1)
     return;
   if (c) {
-    if (vx != 0) {
-      vx = vx > 0 ? -UNIT : UNIT;
-      steerLock = .3f;
-      if (!hitice)
-        ice = 0;
-      else
-        iceSpeed = speed;
+    if (steerLock <= 0 || vx < 0)
       events |= 128;
-    }
-  } else
-    x = nx;
-  hitice = 0;
-  c = collision(x, ny, 1, vy >= 0 ? 1 : -1);
-  if (c == 2 || status == 1)
-    return;
-  if (c) {
-    vy = -vy;
+    vx = UNIT;
+    steerLock = .3f;
     if (!hitice)
       ice = 0;
     else
       iceSpeed = speed;
-    events |= 128;
-  } else {
-    y = ny;
-    if (y <= 8)
-      vy = 1;
-    if (y >= H * TH - 8)
-      vy = -1;
   }
+  hitice = 0;
+  c = collision(x, y, 0, 1);
+  if (c == 2 || status == 1)
+    return;
+  if (c) {
+    if (steerLock <= 0 || vx > 0)
+      events |= 128;
+    vx = -UNIT;
+    steerLock = .3f;
+    if (!hitice)
+      ice = 0;
+    else
+      iceSpeed = speed;
+  }
+  hitice = 0;
+  c = collision(x, y, 1, 1);
+  if (c == 2 || status == 1)
+    return;
+  if (c) {
+    if (vy > 0)
+      events |= 128;
+    vy = -1;
+    if (!hitice)
+      ice = 0;
+    else
+      iceSpeed = speed;
+  }
+  hitice = 0;
+  c = collision(x, y, 1, -1);
+  if (c == 2 || status == 1)
+    return;
+  if (c) {
+    if (vy < 0)
+      events |= 128;
+    vy = 1;
+    if (!hitice)
+      ice = 0;
+    else
+      iceSpeed = speed;
+  }
+  if (y <= 8)
+    vy = 1;
+  if (y >= H * TH - 8)
+    vy = -1;
   int tx = fl(x / TW), ty = fl(y / TH);
   if (get(tx, ty) == 81)
     vy = -1;
