@@ -3,12 +3,12 @@
 'use strict';
 const $=id=>document.getElementById(id), cvs=$('game'), stage=$('stage'), screen=cvs.getContext('2d',{alpha:false}), scene=document.createElement('canvas'), sc=scene.getContext('2d',{alpha:false});
 let ctx=screen;
-const menuCredits=document.createElement('canvas'), menuFooter=document.createElement('canvas');
+const menuCredits=document.createElement('canvas'), menuFooter=document.createElement('canvas'), menuLogo=document.createElement('canvas'), frameLayer=document.createElement('canvas'), uiLayer=document.createElement('canvas'), sharpLayer=document.createElement('canvas'), v14Layer=document.createElement('canvas');
 let menuArtReady=false;
 cvs.width=640;cvs.height=480;scene.width=792;scene.height=600;ctx.imageSmoothingEnabled=false;sc.imageSmoothingEnabled=false;
 const assets=window.FrozenAssets, bytes=assets.bytes, img=assets.image;
 const clamp=(v,l,h)=>Math.max(l,Math.min(h,v)), range=(v,a,b)=>v>=a&&v<=b;
-let logicalW=640,logicalH=480,displayBaseW=640,viewW=640,viewH=480,worldMargin=0,worldMarginY=0,hitOffset=0,hitOffsetY=0;
+let logicalW=640,logicalH=480,displayBaseW=640,stageW=640,stageH=480,viewW=640,viewH=480,worldMargin=0,worldMarginY=0,hitOffset=0,hitOffsetY=0;
 const heldThrust=new Set(), touchPointers=new Map();
 let core,atlas,raw,stars,bg,skull, mode='main', selection=0, keys=0,touch=0, last=performance.now(),accum=0, mapCache=[], lastBg=-1,lastRoom=-1,cameraX=0,cameraY=0, resetCamera=true, cameraBaseX=0,cameraBaseY=0,baseViewW=640,baseViewH=480, cameraResize=false, hitRows=[], titleAge=0, settings={speed:80,scale:100,music:true,sound:true};
 const saveKey='frozen-fruits-wasm-progress-v4', settingKey='frozen-fruits-wasm-settings-v2';
@@ -73,8 +73,8 @@ function label(str,x,y,style=0){let bar=['','B','C','D'][style]||'';if(bar)glyph
 const stripeColors=[['#001031','#000810'],['#31217b','#21185a'],['#395a18','#394a21'],['#943100','#842900']];
 const stripePatterns=new Map();
 function stripePattern(style){if(!stripePatterns.has(style)){const c=document.createElement('canvas');c.width=1;c.height=2;const g=c.getContext('2d');stripeColors[style].forEach((color,i)=>{g.fillStyle=color;g.fillRect(0,i,1,1);});stripePatterns.set(style,screen.createPattern(c,'repeat'));}return stripePatterns.get(style);}
-function pixelRect(x,y,w,h,draw){const m=ctx.getTransform(),l=Math.round(x*m.a+m.e),t=Math.round(y*m.d+m.f),r=Math.round((x+w)*m.a+m.e),b=Math.round((y+h)*m.d+m.f);if(r<=l||b<=t)return;ctx.save();ctx.setTransform(1,0,0,1,l,t);try{draw(r-l,b-t);}finally{ctx.restore();}}
-function striped(x,y,w,h,style=0,border=false){pixelRect(x,y,w,h,(pw,ph)=>{ctx.fillStyle=stripePattern(style);ctx.fillRect(0,0,pw,ph);if(border){ctx.fillStyle='#2131a5';ctx.fillRect(0,0,pw,1);ctx.fillRect(0,0,1,ph);ctx.fillStyle='#7b8cde';ctx.fillRect(pw-1,0,1,ph);ctx.fillRect(0,ph-1,pw,1);}});}
+function pixelRect(x,y,w,h,draw){const m=screen.getTransform(),l=Math.round(x*m.a+m.e),t=Math.round(y*m.d+m.f),r=Math.round((x+w)*m.a+m.e),b=Math.round((y+h)*m.d+m.f);if(r<=l||b<=t)return;screen.save();screen.setTransform(1,0,0,1,l,t);try{draw(r-l,b-t);}finally{screen.restore();}}
+function striped(x,y,w,h,style=0,border=false){pixelRect(x,y,w,h,(pw,ph)=>{screen.fillStyle=stripePattern(style);screen.fillRect(0,0,pw,ph);if(border){screen.fillStyle='#2131a5';screen.fillRect(0,0,pw,1);screen.fillRect(0,0,1,ph);screen.fillStyle='#7b8cde';screen.fillRect(pw-1,0,1,ph);screen.fillRect(0,ph-1,pw,1);}});}
 function panel(x,y,cols,rows){striped(x,y,cols*33,rows*30,0,true);}
 function plusGlyph(x,y){glyph('-',x,y);ctx.fillStyle='#ef7300';ctx.fillRect(Math.round(x)+4,Math.round(y)+3,2,6);}
 function row(str,x,y,index,style=0,value='',valueX=0){
@@ -91,27 +91,39 @@ function mapHitRows(x,y,sx,sy){hitRows=hitRows.map(r=>{const out={...r,x:x+r.x*s
 // Composite the atlas at native integer coordinates before any resizing.
 // This avoids seams between tiles caused by individually scaled drawImage calls.
 function layer(c,w,h,draw){if(c.width!==w||c.height!==h){c.width=w;c.height=h;}const old=ctx;ctx=c.getContext('2d');ctx.setTransform(1,0,0,1,0,0);ctx.imageSmoothingEnabled=false;ctx.clearRect(0,0,w,h);try{draw();}finally{ctx=old;}}
-function prepareMenuArt(){if(menuArtReady)return;layer(menuFooter,660,60,()=>{for(let x=0;x<20;x++){tile(ctx,154+x,x*33,0);tile(ctx,174+x,x*33,30);}});menuArtReady=true;}
+// Sharp-bilinear presentation: integer-upscale native pixel art first so
+// fractional display/scale ratios keep uniform stroke widths and crisp edges.
+function presentSharp(src,sx,sy,sw,sh,dx,dy,dw,dh){
+ if(sw<=0||sh<=0||dw<=0||dh<=0)return;
+ const k=clamp(Math.ceil(Math.max(dw/sw,dh/sh)),1,6);
+ screen.save();screen.setTransform(1,0,0,1,0,0);
+ if(k===1&&Math.abs(dw-sw)<.01&&Math.abs(dh-sh)<.01){screen.imageSmoothingEnabled=false;screen.drawImage(src,sx,sy,sw,sh,Math.round(dx),Math.round(dy),Math.round(dw),Math.round(dh));screen.restore();return;}
+ let tex=src,tx=sx,ty=sy,tw=sw,th=sh;
+ if(k>1){const kw=sw*k,kh=sh*k;if(sharpLayer.width!==kw||sharpLayer.height!==kh){sharpLayer.width=kw;sharpLayer.height=kh;}const hc=sharpLayer.getContext('2d');hc.setTransform(1,0,0,1,0,0);hc.imageSmoothingEnabled=false;hc.clearRect(0,0,kw,kh);hc.drawImage(src,sx,sy,sw,sh,0,0,kw,kh);tex=sharpLayer;tx=0;ty=0;tw=kw;th=kh;}
+ screen.imageSmoothingEnabled=true;screen.imageSmoothingQuality='high';screen.drawImage(tex,tx,ty,tw,th,dx,dy,dw,dh);screen.restore();
+}
+function drawPanelUI(w,h,dx,dy,dw,dh,draw){screen.save();screen.setTransform(dw/w,0,0,dh/h,dx,dy);try{layer(uiLayer,w,h,draw);}finally{screen.restore();}presentSharp(uiLayer,0,0,w,h,dx,dy,dw,dh);}
+function prepareMenuArt(){if(menuArtReady)return;layer(menuFooter,660,60,()=>{for(let x=0;x<20;x++){tile(ctx,154+x,x*33,0);tile(ctx,174+x,x*33,30);}});layer(menuLogo,296,53,()=>{ctx.drawImage(atlas,0,270,296,53,0,0,296,53);});layer(v14Layer,40,14,()=>{label('v1.4',0,0);});menuArtReady=true;}
 // Atlas tile 137 is uniformly RGB(8,16,90). Fill instead of tiling it.
-function mainBackground(){prepareMenuArt();ctx.fillStyle='#08105a';ctx.fillRect(0,0,logicalW,logicalH);const h=Math.min(60,Math.floor(logicalH*.17));ctx.drawImage(menuFooter,0,0,640,60,0,logicalH-h,logicalW,h);return h;}
+function mainBackground(sx,sy){prepareMenuArt();screen.fillStyle='#08105a';screen.fillRect(0,0,cvs.width,cvs.height);const h=Math.min(60,Math.floor(logicalH*.17)),fy=Math.round((logicalH-h)*sy);presentSharp(menuFooter,0,0,640,60,0,fy,cvs.width,cvs.height-fy);return h;}
 function mainMenu(){panel(0,0,7,7);
 row('start game',19,10,0,0,'('+tally(progress)+')',136);row('save game',19,30,1);row('load game',19,50,2);row('gamespeed',19,70,3,0,'('+settings.speed+')',124);row('scale',19,90,4,0,'('+settings.scale+'%)',124);row('music',19,110,5,0,settings.music?'on':'off',83);row('sound',19,130,6,0,settings.sound?'on':'off',79);row('instructions',19,150,7);row('quit game',19,170,8);
 }
 // Scale every element, but reflow the composition rather than cropping a
 // scaled 640x480 screenshot. Fit only when the available area is too small.
 // The native 640x480 arrangement is unchanged at 100 percent.
-function responsiveMainMenu(footer){
+function responsiveMainMenu(footer,sx,sy){
  const header=Math.min(110,Math.floor(logicalH*.23)),bottom=logicalH-footer-24;
  const fit=Math.min(1,(logicalW-24)/429,Math.max(1,bottom-header)/210);
  const pw=Math.round(231*fit),ph=Math.round(210*fit),cw=Math.round(165*fit),ch=Math.round(150*fit),gap=Math.round(33*fit),group=pw+cw+gap;
  const x=Math.round(clamp((logicalW-group)/2+26.5*fit,12,logicalW-group-12)),y=Math.round(clamp(logicalH*225/480-ph/2,header,bottom-ph));
- hitOffset=hitOffsetY=0;ctx.save();ctx.translate(x,y);ctx.scale(pw/231,ph/210);mainMenu();ctx.restore();
+ hitOffset=hitOffsetY=0;drawPanelUI(231,210,x*sx,y*sy,pw*sx,ph*sy,mainMenu);
  mapHitRows(x,y,pw/231,ph/210);
  layer(menuCredits,165,150,()=>{ctx.drawImage(skull,0,0);const offset=150-((30+titleAge*(1000/15)*.5)%450);for(const [str,tx,ty] of [['blueskied.com',394,130],['productions',414,147],['presents',430,170],['frozen fruits',398,210],['written by',415,250],['karl hofer',420,270],['in 2000-2007',415,290],['visit',408,365],['website',408,381],['for more',408,397],['free games',408,413]]){let sy=Math.round(ty+offset);if(sy>153&&sy<288)label(str,tx-396,sy-150);}});
- ctx.drawImage(menuCredits,x+pw+gap,y+Math.round((ph-ch)/2),cw,ch);
+ presentSharp(menuCredits,0,0,165,150,(x+pw+gap)*sx,(y+Math.round((ph-ch)/2))*sy,cw*sx,ch*sy);
  const lf=Math.min(1,(logicalW-30)/296,header/110),lw=Math.round(296*lf),lh=Math.round(53*lf),phase=1-Math.abs((titleAge/4.575+100/305)%2-1);
- const lx=Math.round(15+Math.max(0,logicalW-lw-39)*phase),ly=Math.round((30+27*Math.cos(titleAge*2.7))*lf);ctx.drawImage(atlas,0,270,296,53,lx,ly,lw,lh);
- label('v1.4',10,logicalH-footer-20);
+ const lx=Math.round(15+Math.max(0,logicalW-lw-39)*phase),ly=Math.round((30+27*Math.cos(titleAge*2.7))*lf);presentSharp(menuLogo,0,0,296,53,lx*sx,ly*sy,lw*sx,lh*sy);
+ presentSharp(v14Layer,0,0,40,14,10*sx,(logicalH-footer-20)*sy,40*sx,14*sy);
 }
 
 function instructions(){const lines=['game instructions','-----------------','','smash all fruits','','dont touch skulls, if you have the same color','','','        never hit a wooden skull','use color switches to change your color','','','take a bomb to destroy all kind of blocks','','                  game control','                  ------------','             left - cursor left, 4 on numpad','            right - cursor right,6 on numpad','       thrust - space,shift    reset progress - del','                 back to menu - esc,return,p'];lines.forEach((s,i)=>label(s,10,20+i*20));for(let i=0;i<6;i++){tile(ctx,21+i,175+40*i,70);tile(ctx,15+i,50+40*i,136);tile(ctx,28+i,200+40*i,216);}tile(ctx,14,340,162);tile(ctx,56,436,260);hitRows.push({index:0,x:hitOffset,y:380+hitOffsetY,w:640,h:40});}
@@ -151,19 +163,19 @@ function resizeViewport(){const fs=document.fullscreenElement===stage,rect=stage
  const oldW=logicalW,oldH=logicalH,oldBase=baseViewW;displayBaseW=baseW;baseViewW=Math.min(792,baseW);baseViewH=480;logicalW=Math.round(baseW/z);logicalH=Math.round(480/z);viewW=Math.min(792,logicalW);viewH=Math.min(600,logicalH);worldMargin=Math.floor((logicalW-viewW)/2);worldMarginY=Math.floor((logicalH-viewH)/2);
  if(oldW!==logicalW||oldH!==logicalH)cameraResize=true;if(oldBase!==baseViewW){cameraBaseX=oldBase<792?cameraBaseX*(792-baseViewW)/(792-oldBase):(core&&quadrant(core.get_x(),core.get_y()).right?792-baseViewW:0);}
  // Uniform scaling: fit the logical viewport to the screen, never stretch it.
- if(fs){const f=Math.min(rect.width/logicalW,rect.height/logicalH);cvs.style.width=(logicalW*f)+'px';cvs.style.height=(logicalH*f)+'px';cvs.style.maxWidth='100%';}else{cvs.style.width='';cvs.style.height='';cvs.style.maxWidth='';}if(core&&(resetCamera||cameraResize))updateCamera(0);
+ if(fs){const f=Math.min(rect.width/logicalW,rect.height/logicalH);stageW=logicalW*f;stageH=logicalH*f;cvs.style.width=stageW+'px';cvs.style.height=stageH+'px';cvs.style.maxWidth='100%';}else{stageW=rect.width||640;stageH=rect.height||480;cvs.style.width='';cvs.style.height='';cvs.style.maxWidth='';}if(core&&(resetCamera||cameraResize))updateCamera(0);
 }
 function syncPractice(){if(!core)return;const v=(['game','pause','death'].includes(mode)&&core.get_practice()&&core.get_room()>4)?String(core.get_room()-4):'';if($('practice').value!==v)$('practice').value=v;}
-function render(){if(!core)return;syncPractice();hitRows=[];const menu=mode!=='game',bw=menu?displayBaseW:logicalW,bh=menu?480:logicalH;if(cvs.width!==bw||cvs.height!==bh){cvs.width=bw;cvs.height=bh;}ctx.imageSmoothingEnabled=false;ctx.setTransform(bw/logicalW,0,0,bh/logicalH,0,0);ctx.fillStyle='#000';ctx.fillRect(0,0,logicalW,logicalH);ctx.save();
+function render(){if(!core)return;syncPractice();hitRows=[];const dpr=window.devicePixelRatio||1,bw=Math.max(1,Math.round(stageW*dpr)),bh=Math.max(1,Math.round(stageH*dpr));if(cvs.width!==bw||cvs.height!==bh){cvs.width=bw;cvs.height=bh;}const sx=bw/logicalW,sy=bh/logicalH;screen.setTransform(1,0,0,1,0,0);screen.imageSmoothingEnabled=false;screen.fillStyle='#000';screen.fillRect(0,0,bw,bh);
  if(['main','instructions','quit'].includes(mode)){
-  const footer=mainBackground();
+  const footer=mainBackground(sx,sy);
   if(mode==='instructions'){
-   const f=Math.min(1,logicalW/640,(logicalH-footer)/420);hitOffset=Math.floor((logicalW-640*f)/2);hitOffsetY=Math.floor((logicalH-footer-420*f)/2);ctx.translate(hitOffset,hitOffsetY);ctx.scale(f,f);instructions();hitRows=[{index:0,x:0,y:0,w:logicalW,h:logicalH}];
+   const f=Math.min(1,logicalW/640,(logicalH-footer)/420);hitOffset=Math.floor((logicalW-640*f)/2);hitOffsetY=Math.floor((logicalH-footer-420*f)/2);layer(uiLayer,640,420,instructions);presentSharp(uiLayer,0,0,640,420,hitOffset*sx,hitOffsetY*sy,640*f*sx,420*f*sy);hitRows=[{index:0,x:0,y:0,w:logicalW,h:logicalH}];
   }else if(mode==='main'){
-   responsiveMainMenu(footer);
-  }else{const f=Math.min(1,(logicalW-24)/297,(logicalH-footer-24)/120),w=Math.round(297*f),h=Math.round(120*f),x=Math.round((logicalW-w)/2),y=Math.round((logicalH-footer-h)/2);hitOffset=hitOffsetY=0;ctx.save();ctx.translate(x,y);ctx.scale(w/297,h/120);panel(0,0,9,4);label('game closed',55,30);row('start game',55,70,0);ctx.restore();mapHitRows(x,y,w/297,h/120);}
- }else{hitOffset=worldMargin;hitOffsetY=worldMarginY;ctx.save();ctx.translate(worldMargin,worldMarginY);renderGame();ctx.restore();if(mode==='pause'||mode==='death'){hitOffset=hitOffsetY=0;pauseMenu();}}
- ctx.restore();cvs.dataset.mode=mode;stage.dataset.mode=mode;cvs.setAttribute('aria-label','Frozen Fruits '+mode+(mode==='game'?'; room '+core.get_room()+', stars '+core.get_stars()+(core.get_waiting()?'; push Space or Shift to start':''):''));}
+   responsiveMainMenu(footer,sx,sy);
+  }else{const f=Math.min(1,(logicalW-24)/297,(logicalH-footer-24)/120),w=Math.round(297*f),h=Math.round(120*f),x=Math.round((logicalW-w)/2),y=Math.round((logicalH-footer-h)/2);hitOffset=hitOffsetY=0;drawPanelUI(297,120,x*sx,y*sy,w*sx,h*sy,()=>{panel(0,0,9,4);label('game closed',55,30);row('start game',55,70,0);});mapHitRows(x,y,w/297,h/120);}
+ }else{hitOffset=worldMargin;hitOffsetY=worldMarginY;layer(frameLayer,logicalW,logicalH,()=>{ctx.fillStyle='#000';ctx.fillRect(0,0,logicalW,logicalH);ctx.save();ctx.translate(worldMargin,worldMarginY);renderGame();ctx.restore();});presentSharp(frameLayer,0,0,logicalW,logicalH,0,0,bw,bh);if(mode==='pause'||mode==='death'){hitOffset=hitOffsetY=0;drawPanelUI(logicalW,logicalH,0,0,bw,bh,pauseMenu);}}
+ cvs.dataset.mode=mode;stage.dataset.mode=mode;cvs.setAttribute('aria-label','Frozen Fruits '+mode+(mode==='game'?'; room '+core.get_room()+', stars '+core.get_stars()+(core.get_waiting()?'; push Space or Shift to start':''):''));}
 // Original 403011-403037: rand()%100, 0..42 COOLFRAU, 43..85 COOLMANN, 86..99 TSCHIRP.
 function completionSound(){const n=Math.floor(Math.random()*100);return n<=42?'coolfrau.wav':n<=85?'coolmann.wav':'tschirp.wav';}
 function consume(){let ev=core.get_events();if(ev&1)playSound('colorswitch.wav',10**(-15/20));if(ev&256)playSound('explosionflyer.wav');if(ev&512)playSound('flushsound.wav');if(ev&4)playSound('explosionfeind.wav');if(ev&8)playSound('explosionbig.wav');if(ev&16)playSound(completionSound());if(ev&64)playSound('woosh.wav');if(ev&128)playSound('bouncesound.wav',10**(-10/20));if(ev&32){mapCache=[];resetCamera=true;}if(core.get_saveflag())save();if(core.get_death_ready()&&mode==='game')setMode('death',1);}
@@ -186,7 +198,7 @@ if(mode==='pause'||mode==='death'){if(i===0&&mode==='pause')setMode('game');else
 }
 function moveSelection(d){const low=mode==='death'?1:0,hi=mode==='main'?8:mode==='pause'||mode==='death'?7:0;selection=low+(selection-low+d+hi-low+1)%(hi-low+1);playSound('bleep1.wav');}
 async function fullscreen(){try{if(document.fullscreenElement){await document.exitFullscreen();}else if(stage.requestFullscreen){await stage.requestFullscreen();}else throw Error('This browser does not support element fullscreen.');}catch(e){$('display-status').textContent='Fullscreen unavailable: '+e.message;}cvs.focus({preventScroll:true});}
-$('fullscreen').onclick=()=>{unlockAudio();fullscreen();};document.addEventListener('fullscreenchange',()=>{$('fullscreen').textContent=document.fullscreenElement?'Exit fullscreen':'Fullscreen';resizeViewport();cvs.focus({preventScroll:true});render();});addEventListener('resize',()=>{resizeViewport();render();});
+$('fullscreen').onclick=()=>{unlockAudio();fullscreen();};document.addEventListener('fullscreenchange',()=>{$('fullscreen').textContent=document.fullscreenElement?'Exit fullscreen':'Fullscreen';resizeViewport();cvs.focus({preventScroll:true});render();});addEventListener('resize',()=>{resizeViewport();render();});if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>{if(core){resizeViewport();render();}}).observe(stage);
 $('practice').onchange=e=>{let i=+e.target.value;if(i&&core){unlockAudio();core.practice_room(i);launch();}else syncPractice();};for(let i=1;i<=35;i++){let o=document.createElement('option');o.value=i;o.textContent='Room '+i;$('practice').append(o);}
 // A quick tap can occur between fixed simulation ticks. Forward thrust
 // edges with zero elapsed time so the original start handshake is reliable.
