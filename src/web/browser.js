@@ -214,9 +214,9 @@ addEventListener('keyup',e=>{heldThrust.delete(e.code);if(e.code in kmap){if(kma
 function canvasPoint(e){const r=cvs.getBoundingClientRect();return {x:(e.clientX-r.left)*logicalW/r.width,y:(e.clientY-r.top)*logicalH/r.height};}
 function canvasHit(p){return hitRows.find(h=>p.x>=h.x&&p.x<=h.x+h.w&&p.y>=h.y&&p.y<=h.y+h.h);}
 const isTouch=e=>e.pointerType==='touch'||e.pointerType==='pen';
-// Outer strips (up to 18% of width, capped at 120 CSS px) run full-height for
+// Outer strips (up to 22% of width, capped at 165 CSS px) run full-height for
 // steering. In the middle, the top 15% pauses; everything else thrusts/starts.
-function touchZone(e){const r=cvs.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,edge=Math.min(r.width*.18,120);if(x<edge)return 1;if(x>=r.width-edge)return 2;return y<r.height*.15?8:4;}
+function touchZone(e){const r=cvs.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,edge=Math.min(r.width*.22,165);if(x<edge)return 1;if(x>=r.width-edge)return 2;return y<r.height*.15?8:4;}
 function updateTouchMask(){let next=0;for(const bit of touchPointers.values())next|=bit;if(next!==touch){touch=next;syncStartInput();}}
 function endTouch(e){if(touchPointers.delete(e.pointerId))updateTouchMask();}
 function menuTap(h,p,touchInput){selection=h.index;if('split' in h){
