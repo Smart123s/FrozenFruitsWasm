@@ -125,9 +125,12 @@ with sync_playwright() as p:
     page.keyboard.press('Enter');page.wait_for_function('__frozenUI.mode==="game"');assert page.evaluate('__frozenCore.get_stars()')==2
     # Practice does not alter campaign save. Death menu still works.
     page.locator('#practice').select_option('1');page.wait_for_function('__frozenCore.get_room()===5')
+    assert page.locator('#practice').input_value()=='1'
     page.evaluate('''()=>{let c=__frozenCore,b=new Uint8Array(c.memory.buffer,c.level_buffer(),39*481),o=13*481;b.fill(34,o,o+480);b[o+250]=35;b[o+274]=14;b[o+100]=22;c.practice_room(1);c.tick(0,0);c.tick(4,0);c.tick(0,0)}''')
     page.wait_for_function('__frozenUI.mode==="death"',timeout=10000);assert page.evaluate('__frozenUI.selection')==1
+    assert page.locator('#practice').input_value()=='1'
     page.keyboard.press('ArrowDown');page.keyboard.press('Enter');assert page.evaluate('__frozenCore.get_room()')==1
+    assert page.locator('#practice').input_value()==''
     assert page.evaluate('__frozenUI.progress.reduce((a,b)=>a+b,0)')==2
     # Bank playback is tested separately with the pinned engine in slopgs_browser.py.
     assert page.locator('#sound-bank').count()==1
@@ -135,7 +138,7 @@ with sync_playwright() as p:
     page.evaluate('()=>{let c=__frozenCore;new Uint8Array(c.memory.buffer,c.level_buffer(),39*481).set(FrozenAssets.bytes("levels.bin"))}')
     # Screenshot real rooms with the full-width enemy and preserved spawn hose.
     page.locator('#practice').select_option('1');page.wait_for_function('__frozenCore.get_room()===5');page.screenshot(path=str(screenshots/'room1-v4.png'))
-    page.locator('#practice').select_option('11');page.wait_for_function('__frozenCore.get_room()===15');page.keyboard.press('Space');page.wait_for_timeout(750);page.screenshot(path=str(screenshots/'room11-v8.png'))
+    page.locator('#practice').select_option('11');page.wait_for_function('__frozenCore.get_room()===15');assert page.locator('#practice').input_value()=='11';page.keyboard.press('Space');page.wait_for_timeout(750);page.screenshot(path=str(screenshots/'room11-v8.png'))
     # Native simulation in a synthetic four-brick vertical gap at 160%.
     page.locator('#practice').select_option('1');page.wait_for_function('__frozenCore.get_room()===5')
     page.evaluate('''()=>{let c=__frozenCore,b=new Uint8Array(c.memory.buffer,c.level_buffer(),39*481),o=13*481;b.fill(34,o,o+480);for(let x=0;x<24;x++){b[o+8*24+x]=7;b[o+13*24+x]=7;}b[o+10*24+12]=35;b[o+2*24+3]=22;c.practice_room(1)}''')
