@@ -17,6 +17,7 @@ def name(v):
     if v>>31:
         p=base+(v&0x7fffffff);return b[p+2:p+2+2*u16(p)].decode('utf-16le')
     return str(v)
+icons={};icon_groups=[]
 def walk(off,keys=()):
     p=base+off
     for i in range(u16(p+12)+u16(p+14)):
@@ -28,9 +29,19 @@ def walk(off,keys=()):
             off=14+hdr+(cl or ((1<<bpp) if bpp<=8 else 0))*4+(12 if comp==3 and hdr==40 else 0)
             bmp=b'BM'+s.pack('<IHHI',len(data)+14,0,0,off)+data
             Image.open(io.BytesIO(bmp)).convert('RGB').save(path.with_suffix('.png'))
+        elif t=='3':
+            icons[n]=data
+        elif t=='14':
+            icon_groups.append(data)
         elif t in ('LVL','WAV','MIDI'):
             path.with_suffix({'LVL':'.bin','WAV':'.wav','MIDI':'.mid'}[t]).write_bytes(data)
 walk(0)
+assert icon_groups,'Missing icon group resource'
+grp=icon_groups[0];_,typ,count=s.unpack_from('<HHH',grp,0);assert typ==1 and count>=1
+w,h,colors,resv,planes,bpp,_,iid=s.unpack_from('<BBBBHHIH',grp,6)
+icon=icons[str(iid)]
+ico=s.pack('<HHH',0,1,1)+s.pack('<BBBBHHII',w,h,colors,resv,planes,bpp,len(icon),22)+icon
+Image.open(io.BytesIO(ico)).convert('RGBA').save(out/'favicon.png')
 # Preserve original RGB atlas and additionally prepare the browser's alpha-keyed atlas.
 im=Image.open(out/'tilemap.png').convert('RGB');rgba=im.convert('RGBA');rgba.putdata([(r,g,b,0 if r>245 and g>245 and b<12 else 255) for r,g,b in im.getdata()]);rgba.save(out/'tilemap-alpha.png')
 assert (out/'levels.bin').stat().st_size==39*481

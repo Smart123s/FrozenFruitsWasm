@@ -25,7 +25,8 @@ ASSETS = {**{n:f'assets/original/graphics/{n}' for n in GRAPHICS},
           **{n:f'assets/original/sfx/{n}' for n in EFFECTS},
           **{n:f'assets/original/midi/{n}' for n in MIDIS},
           'levels.bin':'assets/original/levels/levels.bin'}
-EXTRA_ORIGINAL = {'splashscreen.png':'assets/original/graphics/splashscreen.png'}
+EXTRA_ORIGINAL = {'splashscreen.png':'assets/original/graphics/splashscreen.png',
+                  'favicon.png':'assets/original/graphics/favicon.png'}
 
 
 def run(cmd, **kwargs):
@@ -74,11 +75,13 @@ def package(args, game, synth, slopgs):
            'slopgs-worker.js':'js/slopgs-worker.js','gm.dls':'assets/gm.dls'}
     common={'paths':paths,'effects':EFFECTS,'maxMidiBytes':max(sources[n].stat().st_size for n in MIDIS),
             'slopgsCommit':COMMIT,'serviceBlockFrames':args.service_block}
+    favicon = (CACHE/EXTRA_ORIGINAL['favicon.png']).read_bytes()
     def config(data): return 'window.FROZEN_CONFIG='+json.dumps(data,separators=(',',':'))+';'
     if args.format in ('both','single'):
         dest=ROOT/'dist/single';shutil.rmtree(dest,ignore_errors=True)
         embedded={n:base64.b64encode(p.read_bytes()).decode('ascii') for n,p in sources.items()}
-        html=page.replace('<!--__STYLE__-->','<style>'+ (web/'style.css').read_text()+'</style>')
+        html=page.replace('<!--__FAVICON__-->','<link rel="icon" type="image/png" href="data:image/png;base64,'+base64.b64encode(favicon).decode('ascii')+'">')
+        html=html.replace('<!--__STYLE__-->','<style>'+ (web/'style.css').read_text()+'</style>')
         html=html.replace('<!--__SCRIPTS__-->','<script>'+config({**common,'siteBank':False,'embedded':embedded})+'</script>\n'+
                           '\n'.join('<script>'+ (web/n).read_text()+'</script>' for n in scripts))
         write(dest/'index.html',html)
@@ -88,9 +91,10 @@ def package(args, game, synth, slopgs):
         dest=ROOT/'dist/site';shutil.rmtree(dest,ignore_errors=True)
         for n,p in sources.items(): write(dest/paths[n],p.read_bytes())
         for n in scripts:write(dest/'js'/n,(web/n).read_bytes())
+        write(dest/'favicon.png',favicon)
         write(dest/'style.css',(web/'style.css').read_bytes())
         write(dest/'js/config.js',config({**common,'siteBank':True,'embedded':None}))
-        write(dest/'index.html',page.replace('<!--__STYLE__-->','<link rel="stylesheet" href="style.css">').replace('<!--__SCRIPTS__-->','\n'.join(f'<script defer src="js/{n}"></script>' for n in ('config.js',*scripts))))
+        write(dest/'index.html',page.replace('<!--__FAVICON__-->','<link rel="icon" type="image/png" href="favicon.png">').replace('<!--__STYLE__-->','<link rel="stylesheet" href="style.css">').replace('<!--__SCRIPTS__-->','\n'.join(f'<script defer src="js/{n}"></script>' for n in ('config.js',*scripts))))
         write(dest/'SLOPGS.adoc', '= SlopGS upstream information\n\nUpstream: https://github.com/sloptainment/slopgs\n\nCommit: '+COMMIT+'\n\n'+(slopgs/'README.adoc').read_text())
         if args.with_soundfont:
             bank=ensure_soundfont(args.soundfont or DEFAULT_SOUNDFONT,args.offline,args.soundfont_sha256)

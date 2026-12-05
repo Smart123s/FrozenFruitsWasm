@@ -57,6 +57,9 @@ class SourceLayout(unittest.TestCase):
         self.assertFalse(any(site.rglob('*.exe')))
         self.assertTrue((ROOT/'.cache/assets/original/levels/levels.bin').is_file())
         self.assertFalse((ROOT/'assets').exists())
+        self.assertTrue((site/'favicon.png').is_file())
+        self.assertEqual((site/'favicon.png').read_bytes()[:8], b'\x89PNG\r\n\x1a\n')
+        self.assertIn('<link rel="icon" type="image/png" href="favicon.png">', (site/'index.html').read_text())
         if (site/'assets/gm.dls').is_file():
             soundfont.verify_soundfont(site/'assets/gm.dls')
 
@@ -66,6 +69,7 @@ class SourceLayout(unittest.TestCase):
             self.skipTest('Standalone HTML not built (split-only build).')
         site = ROOT/'dist/site'
         html = single.read_text()
+        self.assertIn('<link rel="icon" type="image/png" href="data:image/png;base64,', html)
         config = json.loads(html.split('window.FROZEN_CONFIG=', 1)[1].split(';</script>', 1)[0])
         self.assertFalse(config['siteBank'])
         self.assertNotIn('gm.dls', config['embedded'])
