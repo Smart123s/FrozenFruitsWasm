@@ -856,6 +856,7 @@
   function updateMenuBg(dt) {
     if (!atlas || !bgGrid) return;
     if (bgWaveWait > 0) {
+      if (mode === "quit") return;
       bgWaveWait -= dt;
       if (bgWaveWait > 0) return;
       bgWaveAccum = -bgWaveWait;
@@ -1779,6 +1780,7 @@
         }
         stopMIDI();
         syncIOSAudio();
+        window.close();
       }
       return;
     }
