@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="165" height="150" viewBox="0 0 165 150">
+  <defs>
+    <pattern id="bg-vstripe" width="12" height="12" patternUnits="userSpaceOnUse">
+      <rect width="12" height="12" fill="#181c16"/>
+      <rect width="6" height="12" fill="#21271e"/>
+    </pattern>
+    <pattern id="w-check" width="10" height="10" patternUnits="userSpaceOnUse">
+      <rect width="10" height="10" fill="#0b0e0a"/>
+      <rect x="0" y="0" width="5" height="5" fill="#9ea992"/>
+      <rect x="5" y="5" width="5" height="5" fill="#89947e"/>
+    </pattern>
+    <linearGradient id="sh-rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#e8ea78"/><stop offset="50%" stop-color="#a8ae38"/><stop offset="100%" stop-color="#5e6418"/>
+    </linearGradient>
+    <linearGradient id="sh-face" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#d2d64c"/><stop offset="100%" stop-color="#8e9426"/>
+    </linearGradient>
+    <linearGradient id="horn-g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#c4ccb4"/><stop offset="55%" stop-color="#7c866e"/><stop offset="100%" stop-color="#3e4636"/>
+    </linearGradient>
+    <linearGradient id="coral-g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ff9480"/><stop offset="40%" stop-color="#f0604c"/><stop offset="100%" stop-color="#c23628"/>
+    </linearGradient>
+    <radialGradient id="eye-orb" cx="48%" cy="42%" r="55%">
+      <stop offset="0%" stop-color="#fff090"/><stop offset="28%" stop-color="#ff6820"/><stop offset="68%" stop-color="#c81804"/><stop offset="100%" stop-color="#2c0400"/>
+    </radialGradient>
+    <linearGradient id="slime-body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#a8ff84"/><stop offset="30%" stop-color="#48ea40"/><stop offset="75%" stop-color="#1ac21e"/><stop offset="100%" stop-color="#108814"/>
+    </linearGradient>
+    <radialGradient id="bone-g" cx="35%" cy="25%" r="75%">
+      <stop offset="0%" stop-color="#faf5df"/><stop offset="55%" stop-color="#d0c8a6"/><stop offset="100%" stop-color="#7e765a"/>
+    </radialGradient>
+    <filter id="pink-glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="2.4" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <rect width="165" height="150" fill="url(#bg-vstripe)"/>
+
+  <!-- Checkered wings -->
+  <path d="M64 26 C52 4, 24 8, 22 38 C20 62, 34 80, 48 79 C56 78, 61 68, 63 56 Z"
+        fill="url(#w-check)" stroke="#080a06" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M101 26 C113 4, 141 8, 143 38 C145 62, 131 80, 117 79 C109 78, 104 68, 102 56 Z"
+        fill="url(#w-check)" stroke="#080a06" stroke-width="2.2" stroke-linejoin="round"/>
+
+  <!-- Curved horn ridges on wings -->
+  <path d="M23 36 C26 29, 34 32, 42 40 C34 37, 28 38, 24 44 Z" fill="url(#horn-g)" stroke="#0c100a" stroke-width="1.2"/>
+  <path d="M142 36 C139 29, 131 32, 123 40 C131 37, 137 38, 141 44 Z" fill="url(#horn-g)" stroke="#0c100a" stroke-width="1.2"/>
+
+  <!-- Crackling neon-magenta temple flares -->
+  <g filter="url(#pink-glow)">
+    <path d="M58 46 L42 31 L48 43 L28 38 L42 49 L25 54 L43 56 L31 67 L49 60 L44 71 L56 61 Z" fill="#f030e0"/>
+    <path d="M56 48 L45 38 L49 46 L34 44 L45 51 L33 55 L46 56 L39 63 L52 58 Z" fill="#ffd8ff"/>
+    <path d="M107 46 L123 31 L117 43 L137 38 L123 49 L140 54 L122 56 L134 67 L116 60 L121 71 L109 61 Z" fill="#f030e0"/>
+    <path d="M109 48 L120 38 L116 46 L131 44 L120 51 L132 55 L119 56 L126 63 L113 58 Z" fill="#ffd8ff"/>
+  </g>
+
+  <!-- Elongated black mouth cavity -->
+  <path d="M56 72 L109 72 L109 108 C109 128, 97 142, 82.5 142 C68 142, 56 128, 56 108 Z"
+        fill="#050705" stroke="#0c100a" stroke-width="2"/>
+
+  <!-- Anatomical coral-red skull face -->
+  <path d="M57 44 C64 38, 101 38, 108 44 C112 50, 112 64, 108 73
+           C102 78, 94 76, 88 72 L82.5 68 L77 72 C71 76, 63 78, 57 73
+           C53 64, 53 50, 57 44 Z"
+        fill="url(#coral-g)" stroke="#180604" stroke-width="1.5"/>
+  <path d="M62 47 C68 44, 75 45, 79 49 M103 47 C97 44, 90 45, 86 49"
+        fill="none" stroke="#ffc8bc" stroke-width="1.8" stroke-linecap="round" opacity="0.7"/>
+
+  <!-- Eye sockets & fiery orbs -->
+  <path d="M59 55 C60 46, 75 46, 77 56 C78 64, 69 68, 61 64 C58 62, 58 58, 59 55 Z" fill="#280400" stroke="#100200" stroke-width="1.2"/>
+  <path d="M106 55 C105 46, 90 46, 88 56 C87 64, 96 68, 104 64 C107 62, 107 58, 106 55 Z" fill="#280400" stroke="#100200" stroke-width="1.2"/>
+  <circle cx="69" cy="54.5" r="4.6" fill="url(#eye-orb)"/>
+  <circle cx="96" cy="54.5" r="4.6" fill="url(#eye-orb)"/>
+  <circle cx="68" cy="53.5" r="1.4" fill="#ffffc8"/>
+  <circle cx="95" cy="53.5" r="1.4" fill="#ffffc8"/>
+
+  <!-- Tear-drop nasal cavity -->
+  <path d="M82.5 56 C80 61, 77 67, 77.5 71 C78.5 73, 81 72, 82.5 68.5 C84 72, 86.5 73, 87.5 71 C88 67, 85 61, 82.5 56 Z"
+        fill="#140402" stroke="#2c0804" stroke-width="0.8"/>
+  <line x1="82.5" y1="57" x2="82.5" y2="68" stroke="#e05848" stroke-width="1.1"/>
+
+  <!-- Organic bulbous dripping radioactive slime hugging cheekbones & nose -->
+  <path d="M54 71 C59 75, 66 75, 73 72 C77 70, 79 65, 82.5 65 C86 65, 88 70, 92 72 C99 75, 106 75, 111 71
+           C113 78, 112 88, 110 96 C109 104, 107 111, 104 111 C101 111, 101 102, 101 94
+           C100 90, 98 90, 97.5 96 C97 103, 95.5 107, 93 107 C90.5 107, 90.5 97, 89.5 91
+           C88.5 87, 86.5 88, 86 95 C85.5 101, 84 103, 82 103 C80 103, 79.5 96, 78.5 90
+           C77.5 86, 75.5 87, 75 96 C74.5 105, 73 110, 70.5 110 C68 110, 68 99, 67.5 93
+           C66.5 89, 64.5 90, 64 97 C63.5 103, 62 105, 60 105 C58 105, 58 97, 57.5 93
+           C56.5 102, 56 112, 53.5 112 C51.5 112, 52 96, 53 84 Z"
+        fill="url(#slime-body)" stroke="#0a380c" stroke-width="1.35" stroke-linejoin="round"/>
+  <!-- Wet bulbous specular highlights -->
+  <g stroke="#e0ffd8" stroke-linecap="round" fill="none" opacity="0.85">
+    <path d="M55 77 C54.5 86, 54.5 96, 54 106" stroke-width="1.7"/>
+    <path d="M60.5 79 C60 86, 60.5 95, 60.5 100" stroke-width="1.6"/>
+    <path d="M70 77 C69.5 86, 70 97, 70.5 105" stroke-width="1.9"/>
+    <path d="M81.5 73 C81 82, 81.5 91, 82 98" stroke-width="1.7"/>
+    <path d="M92.5 77 C92 85, 92.5 95, 93 102" stroke-width="1.8"/>
+    <path d="M103.5 76 C103 87, 103.5 97, 104 105" stroke-width="1.7"/>
+  </g>
+  <g fill="#082808" stroke="#1c681c" stroke-width="0.6">
+    <ellipse cx="63.5" cy="83" rx="1.6" ry="2.3"/>
+    <ellipse cx="75" cy="82" rx="1.5" ry="2"/>
+    <ellipse cx="97" cy="83" rx="1.6" ry="2.2"/>
+  </g>
+
+  <!-- Rounded, gnarled organic bone fangs & jaw knuckles (no sharp flat triangles!) -->
+  <g fill="url(#bone-g)" stroke="#18150e" stroke-width="1.2" stroke-linejoin="round">
+    <!-- Upper curved fangs rising into mouth -->
+    <path d="M60 118 C59 109, 62 102, 65 100 C67 106, 67 115, 65 122 Z"/>
+    <path d="M68 124 C68 116, 71 110, 74 109 C76 114, 76 122, 73 128 Z"/>
+    <path d="M79 128 C79 120, 81.5 113, 83.5 112 C85.5 117, 86 125, 83.5 131 Z"/>
+    <path d="M89 126 C89 118, 92 111, 94.5 110 C96.5 115, 97 123, 94 128 Z"/>
+    <path d="M97 120 C97 112, 100 104, 103 102 C105 108, 105 117, 102 123 Z"/>
+    <!-- Rounded gnarled chin bone clusters -->
+    <path d="M56 113 C55 119, 60 126, 65 126 C68 126, 68 120, 65 117 C62 115, 59 112, 56 113 Z"/>
+    <path d="M61 124 C61 131, 67 136, 72 135 C76 134, 75 126, 71 124 C67 122, 63 121, 61 124 Z"/>
+    <path d="M71 131 C71 138, 77 142, 82.5 141 C87 140, 87 132, 82.5 129 C77 127, 72 128, 71 131 Z"/>
+    <path d="M84 132 C84 139, 90 142, 95 139 C99 136, 98 128, 94 126 C89 125, 85 128, 84 132 Z"/>
+    <path d="M95 126 C96 132, 102 132, 106 125 C109 120, 107 114, 103 115 C99 116, 95 121, 95 126 Z"/>
+    <!-- Foreground rounded tooth buds -->
+    <ellipse cx="75" cy="133" rx="3.2" ry="4.8" transform="rotate(-10 75 133)"/>
+    <ellipse cx="83" cy="134" rx="3.4" ry="5.2"/>
+    <ellipse cx="91" cy="132" rx="3.2" ry="4.8" transform="rotate(10 91 132)"/>
+  </g>
+
+  <!-- Heraldic 3D beveled olive-gold shield -->
+  <path d="M61 15 L82.5 8 L104 15 L99 42 L82.5 50 L66 42 Z"
+        fill="url(#sh-rim)" stroke="#141806" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M65 18 L82.5 12.2 L100 18 L95.8 39.5 L82.5 46 L69.2 39.5 Z"
+        fill="url(#sh-face)" stroke="#4e5414" stroke-width="1" stroke-linejoin="round"/>
+  <path d="M65.5 18.5 L82.5 12.8 L99.5 18.5" fill="none" stroke="#f8faa4" stroke-width="1.2" opacity="0.8"/>
+  <polygon points="82.5,16.5 86.2,26.8 97,26.8 88.2,33 91.5,43.2 82.5,36.8 73.5,43.2 76.8,33 68,26.8 78.8,26.8" fill="#080a04"/>
+</svg>

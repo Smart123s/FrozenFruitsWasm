@@ -46,6 +46,14 @@
     skull,
     activeGame = 1,
     atlases = {},
+    textureSets = {},
+    vectorSources = null,
+    vectorScale = 0,
+    vectorTargetScale = 0,
+    vectorTimer = 0,
+    vectorJob = 0,
+    texScale = 1,
+    sceneScale = 1,
     levelBanks = {},
     mode = "main",
     selection = 0,
@@ -66,7 +74,13 @@
     cameraResize = false,
     hitRows = [],
     titleAge = 0,
-    settings = { speed: 80, scale: 100, music: 100, sound: 100 };
+    settings = {
+      speed: 80,
+      scale: 100,
+      music: 100,
+      sound: 100,
+      textures: "original",
+    };
   let bgCols = 0,
     bgRows = 0,
     bgBaseTile = 137,
@@ -157,6 +171,11 @@
   );
   settings.music = volumeLevel(settings.music);
   settings.sound = volumeLevel(settings.sound);
+  const hasHD = assets.has("tilemap_hd.png");
+  const textureModes = hasHD ? ["original", "vector", "hd"] : ["original", "vector"];
+  settings.textures = textureModes.includes(settings.textures)
+    ? settings.textures
+    : "original";
   delete settings.stretch;
   function persistProgress() {
     progressByGame[activeGame] = progress;
@@ -285,8 +304,18 @@
     } catch {}
   }
   function audioContext() {
+    ensureAudioSession();
     if (!soundCtx) {
       soundCtx = new (window.AudioContext || window.webkitAudioContext)();
+      soundCtx.addEventListener("statechange", () => {
+        if (soundCtx.state === "running") {
+          musicUnlocked = true;
+          tryMusic();
+          if (!bankAttempted && settings.music && mode !== "quit") {
+            tryDefaultBank();
+          }
+        }
+      });
     }
     return soundCtx;
   }
@@ -370,12 +399,33 @@
     primeIOSAudio();
     try {
       let ac = audioContext();
-      ac.resume().then(() => {
-        tryMusic();
+      if (ac.state !== "running") {
+        try {
+          const s = ac.createBufferSource();
+          s.buffer = ac.createBuffer(1, 1, 22050);
+          s.connect(ac.destination);
+          s.onended = () => s.disconnect();
+          s.start(0);
+        } catch {}
+        ac.resume().then(() => {
+          if (ac.state === "running") {
+            tryMusic();
+            if (!bankAttempted && settings.music && mode !== "quit") {
+              tryDefaultBank();
+            }
+          }
+        }).catch(() => {});
+      } else {
+        if (
+          settings.music && mode !== "quit" &&
+          (!music || !music.enabled || music.paused)
+        ) {
+          tryMusic();
+        }
         if (!bankAttempted && settings.music && mode !== "quit") {
           tryDefaultBank();
         }
-      }).catch(() => {});
+      }
     } catch {}
   }
   function updateSettings() {
@@ -452,10 +502,10 @@
     if (t < 0 || t >= 196) return;
     c.drawImage(
       source,
-      t % 14 * 33,
-      Math.floor(t / 14) * 30,
-      33,
-      30,
+      (t % 14 * 33) * texScale,
+      (Math.floor(t / 14) * 30) * texScale,
+      33 * texScale,
+      30 * texScale,
       Math.round(x),
       Math.round(y),
       33,
@@ -465,10 +515,10 @@
   function crop(c, source, t, sx, sy, w, h, x, y) {
     c.drawImage(
       source,
-      t % 14 * 33 + sx,
-      Math.floor(t / 14) * 30 + sy,
-      w,
-      h,
+      (t % 14 * 33 + sx) * texScale,
+      (Math.floor(t / 14) * 30 + sy) * texScale,
+      w * texScale,
+      h * texScale,
       Math.round(x),
       Math.round(y),
       w,
@@ -476,12 +526,13 @@
     );
   }
   function backdrop(c, n, x, y) {
+    const bs = bg._scale || texScale;
     c.drawImage(
       bg,
-      (n % 4) * 99 + (x % 3) * 33,
-      Math.floor(n / 4) * 90 + (y % 3) * 30,
-      33,
-      30,
+      ((n % 4) * 99 + (x % 3) * 33) * bs,
+      (Math.floor(n / 4) * 90 + (y % 3) * 30) * bs,
+      33 * bs,
+      30 * bs,
       x * 33,
       y * 30,
       33,
@@ -508,10 +559,10 @@
     if (i < 0) return;
     ctx.drawImage(
       source,
-      (i < 46 ? i : i - 46) * 10,
-      i < 46 ? 420 : 434,
-      10,
-      14,
+      ((i < 46 ? i : i - 46) * 10) * texScale,
+      (i < 46 ? 420 : 434) * texScale,
+      10 * texScale,
+      14 * texScale,
       Math.round(x),
       Math.round(y),
       10,
@@ -638,14 +689,20 @@
   // Composite the atlas at native integer coordinates before any resizing.
   // This avoids seams between tiles caused by individually scaled drawImage calls.
   function layer(c, w, h, draw) {
-    if (c.width !== w || c.height !== h) {
-      c.width = w;
-      c.height = h;
+    const s = texScale > 1
+      ? Math.max(1, Math.min(texScale, Math.floor(4096 / Math.max(1, w, h))))
+      : 1;
+    const rw = w * s, rh = h * s;
+    c._scale = s;
+    if (c.width !== rw || c.height !== rh) {
+      c.width = rw;
+      c.height = rh;
     }
     const old = ctx;
     ctx = c.getContext("2d");
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.imageSmoothingEnabled = false;
+    ctx.setTransform(s, 0, 0, s, 0, 0);
+    ctx.imageSmoothingEnabled = s > 1;
+    if (s > 1) ctx.imageSmoothingQuality = "high";
     ctx.clearRect(0, 0, w, h);
     try {
       draw();
@@ -657,6 +714,20 @@
   // fractional display/scale ratios keep uniform stroke widths and crisp edges.
   function presentSharp(src, sx, sy, sw, sh, dx, dy, dw, dh) {
     if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
+    const s = src._scale || texScale;
+    sx *= s;
+    sy *= s;
+    sw *= s;
+    sh *= s;
+    if (s > 1) {
+      screen.save();
+      screen.setTransform(1, 0, 0, 1, 0, 0);
+      screen.imageSmoothingEnabled = true;
+      screen.imageSmoothingQuality = "high";
+      screen.drawImage(src, sx, sy, sw, sh, dx, dy, dw, dh);
+      screen.restore();
+      return;
+    }
     const k = clamp(Math.ceil(Math.max(dw / sw, dh / sh)), 1, 6);
     screen.save();
     screen.setTransform(1, 0, 0, 1, 0, 0);
@@ -718,7 +789,17 @@
       }
     });
     layer(menuLogo, 296, 53, () => {
-      ctx.drawImage(atlas, 0, 270, 296, 53, 0, 0, 296, 53);
+      ctx.drawImage(
+        atlas,
+        0,
+        270 * texScale,
+        296 * texScale,
+        53 * texScale,
+        0,
+        0,
+        296,
+        53,
+      );
     });
     layer(v14Layer, 40, 14, () => {
       label(activeGame === 2 ? "v2.0" : "v1.4", 0, 0);
@@ -735,13 +816,27 @@
     }
   }
   function ensureMenuBg(cols, rows) {
-    if (bgCols === cols && bgRows === rows && bgGrid) return;
+    const s = texScale > 1
+      ? Math.max(
+        1,
+        Math.min(texScale, Math.floor(4096 / Math.max(1, cols * 33, rows * 30))),
+      )
+      : 1;
+    if (
+      bgCols === cols && bgRows === rows && bgGrid &&
+      menuBg.width === cols * 33 * s &&
+      menuBg.height === rows * 30 * s
+    ) return;
     bgCols = cols;
     bgRows = rows;
-    menuBg.width = cols * 33;
-    menuBg.height = rows * 30;
-    bgCtx.imageSmoothingEnabled = false;
-    bgGrid = new Uint16Array(cols * rows).fill(bgBaseTile);
+    menuBg._scale = s;
+    menuBg.width = cols * 33 * s;
+    menuBg.height = rows * 30 * s;
+    bgCtx.setTransform(s, 0, 0, s, 0, 0);
+    bgCtx.imageSmoothingEnabled = s > 1;
+    if (!bgGrid || bgGrid.length !== cols * rows) {
+      bgGrid = new Uint16Array(cols * rows).fill(bgBaseTile);
+    }
     bgWaveX = clamp(bgWaveX, 0, cols - 1);
     bgWaveY = clamp(bgWaveY, 0, rows - 1);
     paintMenuBg();
@@ -833,15 +928,17 @@
   }
   function mainMenu() {
     panel(0, 0, 7, 7);
-    row("start game", 19, 10, 0, 0, "(" + tally(progress) + ")", 136);
-    row("save game", 19, 30, 1);
-    row("load game", 19, 50, 2);
-    row("gamespeed", 19, 70, 3, 0, "(" + settings.speed + ")", 124);
-    row("scale", 19, 90, 4, 0, "(" + settings.scale + "%)", 124);
-    row("music", 19, 110, 5, 0, "(" + settings.music + "%)", 124);
-    row("sound", 19, 130, 6, 0, "(" + settings.sound + "%)", 124);
-    row("instructions", 19, 150, 7);
-    row("quit game", 19, 170, 8);
+    row("start game", 19, 8, 0, 0, "(" + tally(progress) + ")", 136);
+    row("save game", 19, 28, 1);
+    row("load game", 19, 48, 2);
+    row("gamespeed", 19, 68, 3, 0, "(" + settings.speed + ")", 124);
+    row("scale", 19, 88, 4, 0, "(" + settings.scale + "%)", 124);
+    row("music", 19, 108, 5, 0, "(" + settings.music + "%)", 124);
+    row("sound", 19, 128, 6, 0, "(" + settings.sound + "%)", 124);
+    const tv = "(" + settings.textures + ")";
+    row("textures", 19, 148, 7, 0, tv, 109 + (100 - tv.length * 10) / 2);
+    row("instructions", 19, 168, 8);
+    row("quit game", 19, 188, 9);
   }
   // Scale every element, but reflow the composition rather than cropping a
   // scaled 640x480 screenshot. Fit only when the available area is too small.
@@ -868,7 +965,17 @@
     drawPanelUI(231, 210, x * sx, y * sy, pw * sx, ph * sy, mainMenu);
     mapHitRows(x, y, pw / 231, ph / 210);
     layer(menuCredits, 165, 150, () => {
-      ctx.drawImage(skull, 0, 0);
+      ctx.drawImage(
+        skull,
+        0,
+        0,
+        165 * texScale,
+        150 * texScale,
+        0,
+        0,
+        165,
+        150,
+      );
       const offset = 150 - ((30 + titleAge * (1000 / 15) * .5) % 450);
       for (
         const [str, tx, ty] of [
@@ -965,7 +1072,17 @@
       glyph("B", 8 + i * 10, 10, atlas);
       glyph("B", 8 + i * 10, 12, atlas);
     }
-    ctx.drawImage(atlas, 10, 434, 20, 14, 10, 10, 20, 14);
+    ctx.drawImage(
+      atlas,
+      10 * texScale,
+      434 * texScale,
+      20 * texScale,
+      14 * texScale,
+      10,
+      10,
+      20,
+      14,
+    );
     label(n, 32, 13);
   }
   // Original 401280 and 407eda-408005: select a map quadrant by the
@@ -1047,7 +1164,17 @@
     ctx.beginPath();
     ctx.rect(0, 0, viewW, viewH);
     ctx.clip();
-    ctx.drawImage(scene, cx, cy, viewW, viewH, 0, 0, viewW, viewH);
+    ctx.drawImage(
+      scene,
+      cx * sceneScale,
+      cy * sceneScale,
+      viewW * sceneScale,
+      viewH * sceneScale,
+      0,
+      0,
+      viewW,
+      viewH,
+    );
     ctx.save();
     ctx.translate(-cx, -cy);
     for (let i = 0; i < 480; i++) {
@@ -1123,7 +1250,17 @@
       let bob = 3 - 12 * Math.abs((titleAge * (1000 / 15) * .5 / 12) % 1 - .5);
       let px = clamp(Math.round(core.get_x() - cx - 73), 0, viewW - 162),
         py = clamp(Math.round(core.get_y() - cy - 39 + bob), 0, viewH - 28);
-      ctx.drawImage(atlas, 165, 240, 162, 28, px, py, 162, 28);
+      ctx.drawImage(
+        atlas,
+        165 * texScale,
+        240 * texScale,
+        162 * texScale,
+        28 * texScale,
+        px,
+        py,
+        162,
+        28,
+      );
     }
     ctx.restore();
   }
@@ -1173,7 +1310,17 @@
       "(" + settings.sound + "%)",
       xx + 105,
     );
-    row("back to main menu", xx, yy + 20 * j++, 7);
+    const tv = "(" + settings.textures + ")";
+    row(
+      "textures",
+      xx,
+      yy + 20 * j++,
+      7,
+      0,
+      tv,
+      xx + 90 + (100 - tv.length * 10) / 2,
+    );
+    row("back to main menu", xx, yy + 20 * j++, 8);
   }
   function resizeViewport() {
     const fs = document.fullscreenElement === stage,
@@ -1235,6 +1382,10 @@
     if (cvs.width !== bw || cvs.height !== bh) {
       cvs.width = bw;
       cvs.height = bh;
+    }
+    if (settings.textures === "vector") {
+      if (!textureSets.vector) ensureVectorReady();
+      else if (vectorScale !== desiredVectorScale()) scheduleVectorRefresh();
     }
     const sx = bw / logicalW, sy = bh / logicalH;
     screen.setTransform(1, 0, 0, 1, 0, 0);
@@ -1404,6 +1555,7 @@
     updateSettings();
     resizeViewport();
     updateCamera(0);
+    if (settings.textures === "vector") scheduleVectorRefresh(false, true);
     render();
   }
   function changeMusic(d) {
@@ -1429,10 +1581,176 @@
     updateSettings();
     render();
   }
+  function desiredVectorScale() {
+    const dpr = window.devicePixelRatio || 1,
+      bw = Math.max(1, Math.round(stageW * dpr)),
+      bh = Math.max(1, Math.round(stageH * dpr));
+    return clamp(Math.ceil(Math.max(bw / logicalW, bh / logicalH)), 1, 8);
+  }
+  function rasterizeBg(s) {
+    const bs = Math.min(s, 4);
+    const c = assets.rasterize(vectorSources.bg, bs);
+    c._scale = bs;
+    return c;
+  }
+  function cancelVectorRefresh() {
+    if (vectorTimer) {
+      clearTimeout(vectorTimer);
+      vectorTimer = 0;
+    }
+    vectorJob++;
+    vectorTargetScale = 0;
+  }
+  function ensureVectorReady() {
+    if (!vectorSources || textureSets.vector) return;
+    const desired = desiredVectorScale();
+    const initS = Math.min(desired, 2);
+    const g = activeGame;
+    const other = g === 1 ? 2 : 1;
+    vectorScale = initS;
+    textureSets.vector = {
+      atlases: {
+        [g]: assets.rasterize(vectorSources.atlases[g], initS),
+        [other]: null,
+      },
+      bg: rasterizeBg(initS),
+      skull: assets.rasterize(vectorSources.skull, initS),
+      scale: initS,
+    };
+    scheduleVectorRefresh(true, true);
+  }
+  function scheduleVectorRefresh(soon = false, resetDebounce = false) {
+    if (!vectorSources || settings.textures !== "vector") return;
+    const s = desiredVectorScale();
+    const fullReady = textureSets.vector && vectorScale === s &&
+      textureSets.vector.atlases[1] && textureSets.vector.atlases[2];
+    if (fullReady) return;
+    if (!resetDebounce && vectorTargetScale === s && (vectorTimer || vectorJob)) {
+      return;
+    }
+    cancelVectorRefresh();
+    vectorTargetScale = s;
+    const job = vectorJob;
+    vectorTimer = setTimeout(() => {
+      vectorTimer = 0;
+      if (job !== vectorJob || settings.textures !== "vector") return;
+      const g = activeGame;
+      const other = g === 1 ? 2 : 1;
+      const prev = textureSets.vector;
+      if (prev && vectorScale === s && prev.atlases[g] && !prev.atlases[other]) {
+        prev.atlases[other] = assets.rasterize(vectorSources.atlases[other], s);
+        vectorTargetScale = 0;
+        return;
+      }
+      let aActive = null, newSkull = null, newBg = null;
+      const nextTick = (fn) => setTimeout(fn, 0);
+      nextTick(() => {
+        if (job !== vectorJob || settings.textures !== "vector") return;
+        aActive = assets.rasterize(vectorSources.atlases[g], s);
+        nextTick(() => {
+          if (job !== vectorJob || settings.textures !== "vector") return;
+          newSkull = assets.rasterize(vectorSources.skull, s);
+          nextTick(() => {
+            if (job !== vectorJob || settings.textures !== "vector") return;
+            newBg = rasterizeBg(s);
+            vectorScale = s;
+            textureSets.vector = {
+              atlases: {
+                [g]: aActive,
+                [other]: null,
+              },
+              bg: newBg,
+              skull: newSkull,
+              scale: s,
+            };
+            applyTextures();
+            render();
+            nextTick(() => {
+              if (job !== vectorJob || settings.textures !== "vector") return;
+              if (textureSets.vector && textureSets.vector.scale === s) {
+                textureSets.vector.atlases[other] = assets.rasterize(
+                  vectorSources.atlases[other],
+                  s,
+                );
+                if (activeGame === other) {
+                  atlas = textureSets.vector.atlases[other];
+                  render();
+                }
+              }
+              vectorTargetScale = 0;
+            });
+          });
+        });
+      });
+    }, soon ? 60 : 250);
+  }
+  function applyTextures() {
+    if (settings.textures === "vector") {
+      if (!textureSets.vector) ensureVectorReady();
+      else if (vectorScale !== desiredVectorScale()) scheduleVectorRefresh();
+    } else {
+      cancelVectorRefresh();
+    }
+    const pack = textureSets[settings.textures] || textureSets.original;
+    if (!pack) return;
+    texScale = pack.scale || 1;
+    sceneScale = texScale > 1 ? Math.min(texScale, 5) : 1;
+    atlases = pack.atlases;
+    if (
+      !atlases[activeGame] && settings.textures === "vector" && vectorSources
+    ) {
+      atlases[activeGame] = assets.rasterize(
+        vectorSources.atlases[activeGame],
+        texScale,
+      );
+    }
+    atlas = atlases[activeGame];
+    bg = pack.bg;
+    skull = pack.skull;
+    const sw = 792 * sceneScale, sh = 600 * sceneScale;
+    if (scene.width !== sw || scene.height !== sh) {
+      scene.width = sw;
+      scene.height = sh;
+    }
+    sc.setTransform(sceneScale, 0, 0, sceneScale, 0, 0);
+    sc.imageSmoothingEnabled = sceneScale > 1;
+    if (sceneScale > 1) sc.imageSmoothingQuality = "high";
+    menuArtReady = false;
+    mapCache = [];
+    if (bgGrid) {
+      const bs = texScale > 1
+        ? Math.max(
+          1,
+          Math.min(
+            texScale,
+            Math.floor(4096 / Math.max(1, bgCols * 33, bgRows * 30)),
+          ),
+        )
+        : 1;
+      menuBg._scale = bs;
+      menuBg.width = bgCols * 33 * bs;
+      menuBg.height = bgRows * 30 * bs;
+      bgCtx.setTransform(bs, 0, 0, bs, 0, 0);
+      bgCtx.imageSmoothingEnabled = bs > 1;
+      paintMenuBg();
+    }
+  }
+  function toggleTextures(d = 1) {
+    const idx = textureModes.indexOf(settings.textures);
+    const next = textureModes[
+      (idx + (d < 0 ? -1 : 1) + textureModes.length) % textureModes.length
+    ];
+    if (next === settings.textures) return;
+    settings.textures = next;
+    playSound("bleep10.wav");
+    applyTextures();
+    updateSettings();
+    render();
+  }
   // Original menu sound handlers 40644b/406512, 406ff3/407014: BLEEP10 action, BLEEP1 navigation.
   function activate(i = selection) {
     unlockAudio();
-    if (!(range(i, 3, 6) && ["main", "pause", "death"].includes(mode))) {
+    if (!(range(i, 3, 7) && ["main", "pause", "death"].includes(mode))) {
       playSound("bleep10.wav");
     }
     if (mode === "main") {
@@ -1443,8 +1761,9 @@
       else if (i === 4) changeScale(1);
       else if (i === 5) changeMusic(1);
       else if (i === 6) changeSound(1);
-      else if (i === 7) setMode("instructions");
-      else if (i === 8) {
+      else if (i === 7) toggleTextures();
+      else if (i === 8) setMode("instructions");
+      else if (i === 9) {
         setMode("quit");
         if (document.fullscreenElement) {
           document.exitFullscreen().catch(() => {});
@@ -1474,7 +1793,8 @@
       else if (i === 4) changeScale(1);
       else if (i === 5) changeMusic(1);
       else if (i === 6) changeSound(1);
-      else if (i === 7) {
+      else if (i === 7) toggleTextures();
+      else if (i === 8) {
         save();
         setMode("main");
       }
@@ -1482,7 +1802,7 @@
   }
   function moveSelection(d) {
     const low = mode === "death" ? 1 : 0,
-      hi = mode === "main" ? 8 : mode === "pause" || mode === "death" ? 7 : 0;
+      hi = mode === "main" ? 9 : mode === "pause" || mode === "death" ? 8 : 0;
     selection = low + (selection - low + d + hi - low + 1) % (hi - low + 1);
     playSound("bleep1.wav");
   }
@@ -1527,6 +1847,9 @@
     activeGame = g;
     settings.game = g;
     updateSettings();
+    if (!atlases[g] && settings.textures === "vector" && vectorSources) {
+      atlases[g] = assets.rasterize(vectorSources.atlases[g], texScale);
+    }
     atlas = atlases[g];
     progress = progressByGame[g];
     menuArtReady = false;
@@ -1619,6 +1942,11 @@
       fullscreen();
       return;
     }
+    if (e.code === "KeyO" && !e.repeat) {
+      e.preventDefault();
+      toggleTextures(1);
+      return;
+    }
     if (e.code === "KeyP" && (mode === "game" || mode === "pause")) {
       e.preventDefault();
       if (!e.repeat) pause();
@@ -1649,6 +1977,7 @@
         else if (selection === 4) changeScale(d);
         else if (selection === 5) changeMusic(d);
         else if (selection === 6) changeSound(d);
+        else if (selection === 7) toggleTextures(d);
       }
     } else if ((e.code === "Space" || e.code === "Enter") && !e.repeat) {
       if (e.target instanceof HTMLButtonElement) return;
@@ -1699,7 +2028,19 @@
       primeIOSAudio();
     }
   });
-  document.addEventListener("pointerdown", unlockAudio, { capture: true });
+  for (const name of [
+    "pointerdown",
+    "pointerup",
+    "touchstart",
+    "touchend",
+    "click",
+    "keydown",
+  ]) {
+    document.addEventListener(name, unlockAudio, {
+      capture: true,
+      passive: true,
+    });
+  }
   function canvasPoint(e) {
     const r = cvs.getBoundingClientRect();
     return {
@@ -1796,12 +2137,24 @@
   // Pause on visibility loss even if a touch is held; never leave stuck inputs.
   addEventListener("pagehide", clearTouches);
   try {
-    let [w, a, a2, b, k] = await Promise.all([
+    let [w, a, a2, b, k, va, va2, vb, vk, hdPack] = await Promise.all([
       assets.get("game.wasm").then((b) => WebAssembly.instantiate(b, {})),
       img("tilemap.png"),
       img("tilemap2.png"),
       img("background.png"),
       img("skull.png"),
+      img("tilemap.svg"),
+      img("tilemap2.svg"),
+      img("background.svg"),
+      img("skull.svg"),
+      hasHD
+        ? Promise.all([
+          img("tilemap_hd.png"),
+          img("tilemap2_hd.png"),
+          img("background_hd.png"),
+          img("skull_hd.png"),
+        ])
+        : Promise.resolve(null),
       assets.get("levels.bin"),
       assets.get("levels2.bin"),
       Promise.all(assets.config.effects.map((n) => assets.get(n))),
@@ -1813,11 +2166,20 @@
       settings.game = activeGame;
       progress = progressByGame[activeGame];
     }
-    atlases = { 1: a, 2: a2 };
+    vectorSources = { atlases: { 1: va, 2: va2 }, bg: vb, skull: vk };
+    textureSets = {
+      original: { atlases: { 1: a, 2: a2 }, bg: b, skull: k, scale: 1 },
+    };
+    if (hdPack) {
+      textureSets.hd = {
+        atlases: { 1: hdPack[0], 2: hdPack[1] },
+        bg: hdPack[2],
+        skull: hdPack[3],
+        scale: 2,
+      };
+    }
     levelBanks = { 1: bytes("levels.bin"), 2: bytes("levels2.bin") };
-    atlas = atlases[activeGame];
-    bg = b;
-    skull = k;
+    applyTextures();
     new Uint8Array(core.memory.buffer, core.level_buffer(), 39 * 481).set(
       levelBanks[activeGame],
     );
@@ -1858,6 +2220,12 @@
       },
       get sound() {
         return settings.sound;
+      },
+      get textures() {
+        return settings.textures;
+      },
+      get texScale() {
+        return texScale;
       },
       get track() {
         return music?.track ?? 2;

@@ -38,10 +38,22 @@ window.FrozenAssets = (() => {
       const img = new Image();
       img.onload = () => resolve(img);
       img.onerror = () => reject(Error("Cannot load image " + name));
+      const mime = name.endsWith(".svg") ? "image/svg+xml" : "image/png";
       img.src = config.embedded
-        ? "data:image/png;base64," + config.embedded[name]
+        ? `data:${mime};base64,` + config.embedded[name]
         : path(name);
     });
+  }
+  function rasterize(img, scale) {
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
+    c.height = Math.max(
+      1,
+      Math.round((img.naturalHeight || img.height) * scale),
+    );
+    const g = c.getContext("2d");
+    g.drawImage(img, 0, 0, c.width, c.height);
+    return c;
   }
   async function worker() {
     if (!config.embedded) return new Worker(path("slopgs-worker.js"));
@@ -50,8 +62,17 @@ window.FrozenAssets = (() => {
     try {
       return new Worker(url);
     } finally {
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
   }
-  return { get, bytes, image, worker, path, has: (n) => n in entries, config };
+  return {
+    get,
+    bytes,
+    image,
+    rasterize,
+    worker,
+    path,
+    has: (n) => n in entries,
+    config,
+  };
 })();

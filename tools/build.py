@@ -29,6 +29,18 @@ GRAPHICS = (
     "background.png",
     "skull.png",
 )
+VECTOR_GRAPHICS = (
+    "tilemap.svg",
+    "tilemap2.svg",
+    "background.svg",
+    "skull.svg",
+)
+HD_GRAPHICS = (
+    "tilemap_hd.png",
+    "tilemap2_hd.png",
+    "background_hd.png",
+    "skull_hd.png",
+)
 EFFECTS = tuple(
     n + ".wav"
     for n in (
@@ -178,14 +190,19 @@ def package(args, game, synth, slopgs):
     web = ROOT / "src/web"
     page = (web / "page.html").read_text()
     scripts = ("assets.js", "music.js", "browser.js")
+    hd_available = all((CACHE / "assets/hd" / n).is_file() for n in HD_GRAPHICS)
     sources = {
         **{n: CACHE / p for n, p in ASSETS.items()},
+        **{n: web / "svg" / n for n in VECTOR_GRAPHICS},
+        **({n: CACHE / "assets/hd" / n for n in HD_GRAPHICS} if hd_available else {}),
         "game.wasm": game,
         "msgs.wasm": synth,
         "slopgs-worker.js": web / "slopgs-worker.js",
     }
     paths = {
         **ASSETS,
+        **{n: f"assets/vector/{n}" for n in VECTOR_GRAPHICS},
+        **({n: f"assets/hd/{n}" for n in HD_GRAPHICS} if hd_available else {}),
         "game.wasm": "assets/game.wasm",
         "msgs.wasm": "assets/msgs.wasm",
         "slopgs-worker.js": "js/slopgs-worker.js",
