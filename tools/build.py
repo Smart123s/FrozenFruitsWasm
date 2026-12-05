@@ -17,16 +17,14 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / '.cache'
 GRAPHICS = ('tilemap.png', 'background.png', 'skull.png')
-DERIVED = ('tilemap-alpha.png', 'stars.png')
 EFFECTS = tuple(n+'.wav' for n in ('bleep1','bleep10','bouncesound','colorswitch','coolfrau','coolmann','explosionbig','explosionfeind','explosionflyer','flushsound','tschirp','woosh'))
 MIDIS = tuple(f'track{i:02}.mid' for i in range(1,12))
-ASSETS = {**{n:f'assets/original/graphics/{n}' for n in GRAPHICS},
-          **{n:f'assets/derived/graphics/{n}' for n in DERIVED},
-          **{n:f'assets/original/sfx/{n}' for n in EFFECTS},
-          **{n:f'assets/original/midi/{n}' for n in MIDIS},
-          'levels.bin':'assets/original/levels/levels.bin'}
-EXTRA_ORIGINAL = {'splashscreen.png':'assets/original/graphics/splashscreen.png',
-                  'favicon.png':'assets/original/graphics/favicon.png'}
+ASSETS = {**{n:f'assets/graphics/{n}' for n in GRAPHICS},
+          **{n:f'assets/sfx/{n}' for n in EFFECTS},
+          **{n:f'assets/midi/{n}' for n in MIDIS},
+          'levels.bin':'assets/levels/levels.bin'}
+EXTRA_ORIGINAL = {'splashscreen.png':'assets/graphics/splashscreen.png',
+                  'favicon.png':'assets/graphics/favicon.png'}
 
 
 def run(cmd, **kwargs):
@@ -43,7 +41,6 @@ def extract(args):
     if missing or args.refresh_assets:
         with tempfile.TemporaryDirectory() as d:
             run([sys.executable,'tools/extract_assets.py',str(installer),'--out',d,'--offline'])
-            run([sys.executable,'tools/star_mask.py','--assets',d])
             for name, rel in (ASSETS|EXTRA_ORIGINAL).items():
                 target=CACHE/rel;target.parent.mkdir(parents=True,exist_ok=True)
                 shutil.copyfile(Path(d)/name,target)

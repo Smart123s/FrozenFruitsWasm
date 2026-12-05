@@ -36,7 +36,7 @@ class SourceLayout(unittest.TestCase):
             self.assertNotIn(b'\0', data, name)
             data.decode('utf-8')
         self.assertEqual(gitlinks, [('slopgs', slopgs.COMMIT)])
-        for path in ('.cache/Fruits_setup.exe','.cache/assets/original/midi/track02.mid','dist/site/assets/game.wasm'):
+        for path in ('.cache/Fruits_setup.exe','.cache/assets/midi/track02.mid','dist/site/assets/game.wasm'):
             self.assertTrue(git('check-ignore', path))
 
     def test_split_layout(self):
@@ -51,11 +51,11 @@ class SourceLayout(unittest.TestCase):
                 self.assertTrue((site/rel).is_file(), rel)
         for name in ('game.wasm','msgs.wasm'):
             self.assertEqual((site/'assets'/name).read_bytes()[:4], b'\0asm')
-        self.assertEqual(len(list((site/'assets/original/midi').glob('*.mid'))), 11)
-        self.assertEqual(len(list((site/'assets/original/sfx').glob('*.wav'))), 12)
+        self.assertEqual(len(list((site/'assets/midi').glob('*.mid'))), 11)
+        self.assertEqual(len(list((site/'assets/sfx').glob('*.wav'))), 12)
         self.assertFalse(any(site.rglob('*.ogg')))
         self.assertFalse(any(site.rglob('*.exe')))
-        self.assertTrue((ROOT/'.cache/assets/original/levels/levels.bin').is_file())
+        self.assertTrue((ROOT/'.cache/assets/levels/levels.bin').is_file())
         self.assertFalse((ROOT/'assets').exists())
         self.assertTrue((site/'favicon.png').is_file())
         self.assertEqual((site/'favicon.png').read_bytes()[:8], b'\x89PNG\r\n\x1a\n')

@@ -2,7 +2,7 @@ import fs from 'node:fs';import os from 'node:os';import path from 'node:path';i
 const root=new URL('../',import.meta.url),tmp=fs.mkdtempSync(path.join(os.tmpdir(),'frozen-tubes-')),out=path.join(tmp,'test.wasm');
 try {
  execFileSync(process.env.CLANG||'clang',['--target=wasm32','-O3','-nostdlib','-fno-builtin','-Wl,--no-entry','-Wl,--export-all','-Wl,--initial-memory=262144','-Wl,--max-memory=262144','-o',out,'tests/tube_harness.c'],{cwd:root});
- const c=(await WebAssembly.instantiate(fs.readFileSync(out),{})).instance.exports,data=fs.readFileSync(new URL('.cache/assets/original/levels/levels.bin',root)),buf=new Uint8Array(c.memory.buffer,c.level_buffer(),data.length),solved=new Uint8Array(c.memory.buffer,c.save_buffer(),35);
+ const c=(await WebAssembly.instantiate(fs.readFileSync(out),{})).instance.exports,data=fs.readFileSync(new URL('.cache/assets/levels/levels.bin',root)),buf=new Uint8Array(c.memory.buffer,c.level_buffer(),data.length),solved=new Uint8Array(c.memory.buffer,c.save_buffer(),35);
  const order=[1,2,3,4,14,15,16,17,18,11,12,13,5,6,7,8,9,10,...Array.from({length:21},(_,i)=>i+19)];
  const xs=[12,13,15,16,18,6,7,8,3,4,5,6,4,5,14,15,17,18,19,20,21,22,3,4,5,6,7,8,14,15,16,17,19,20,21],ys=[3,3,3,3,3,8,8,8,16,16,16,16,4,4,5,5,6,5,4,3,2,1,2,2,2,2,2,2,3,3,3,3,3,3,3];
  const tick=(n,k=0)=>{for(let i=0;i<n;i++)c.tick(k,1/120)};const start=()=>{tick(1);tick(1,4);tick(1);assert.equal(c.get_waiting(),0)};

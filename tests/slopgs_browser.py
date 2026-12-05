@@ -76,7 +76,7 @@ def main():
         page.keyboard.press('ArrowDown');page.wait_for_function('__frozenUI.backend==="slopgs"&&__frozenUI.audioStats.scheduledFrames>0');page.wait_for_timeout(700)
         assert not page.locator('#sound-bank').is_visible()
         if a.fixture_site:
-            after=page.evaluate('requests');assert [x for x in after if x.endswith('.mid')]==['assets/original/midi/track02.mid'],after
+            after=page.evaluate('requests');assert [x for x in after if x.endswith('.mid')]==['assets/midi/track02.mid'],after
             assert 'assets/gm.dls' in after and 'assets/msgs.wasm' in after,after
         print('PASS: split site auto bank and lazy initial Track02 loading'+(' (static resource fixture)' if a.fixture_site else ' (HTTP)'),flush=True)
         page.close()
@@ -85,7 +85,7 @@ def main():
         page=browser.new_page();page.on('pageerror',lambda e:errors.append(str(e)));setup_fixture(page,a.bank,short=True)
         page.wait_for_function('window.__frozenReady===true');page.keyboard.press('ArrowDown');page.wait_for_function('__frozenUI.backend==="slopgs"')
         page.wait_for_function('__frozenUI.audioStats.completed>=12',timeout=60000)
-        requested=page.evaluate('requests.filter(x=>x.endsWith(".mid"))');expected=[f'assets/original/midi/track{i:02}.mid' for i in [*range(2,12),1]]
+        requested=page.evaluate('requests.filter(x=>x.endsWith(".mid"))');expected=[f'assets/midi/track{i:02}.mid' for i in [*range(2,12),1]]
         assert requested==expected,(requested,expected);assert not errors,errors
         print('PASS: original playlist order, wraparound, no duplicate MIDI downloads, short synthetic MIDI fixtures.',flush=True)
         browser.close()

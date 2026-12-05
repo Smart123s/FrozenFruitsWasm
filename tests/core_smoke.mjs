@@ -1,5 +1,5 @@
 import fs from 'node:fs';import assert from 'node:assert/strict';
-const root=new URL('../',import.meta.url), data=fs.readFileSync(new URL('.cache/assets/original/levels/levels.bin',root)), wasm=await WebAssembly.compile(fs.readFileSync(new URL('dist/site/assets/game.wasm',root)));
+const root=new URL('../',import.meta.url), data=fs.readFileSync(new URL('.cache/assets/levels/levels.bin',root)), wasm=await WebAssembly.compile(fs.readFileSync(new URL('dist/site/assets/game.wasm',root)));
 assert.equal(WebAssembly.Module.imports(wasm).length,0,'Engine must be freestanding');
 const c=(await WebAssembly.instantiate(wasm,{})).exports, buf=new Uint8Array(c.memory.buffer,c.level_buffer(),data.length);buf.set(data);
 const order=[1,2,3,4,14,15,16,17,18,11,12,13,5,6,7,8,9,10,...Array.from({length:21},(_,i)=>i+19)];

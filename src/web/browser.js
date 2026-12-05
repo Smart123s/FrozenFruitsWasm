@@ -10,7 +10,7 @@ const assets=window.FrozenAssets, bytes=assets.bytes, img=assets.image;
 const clamp=(v,l,h)=>Math.max(l,Math.min(h,v)), range=(v,a,b)=>v>=a&&v<=b;
 let logicalW=640,logicalH=480,displayBaseW=640,stageW=640,stageH=480,viewW=640,viewH=480,worldMargin=0,worldMarginY=0,hitOffset=0,hitOffsetY=0;
 const heldThrust=new Set(), touchPointers=new Map();
-let core,atlas,raw,stars,bg,skull, mode='main', selection=0, keys=0,touch=0, last=performance.now(),accum=0, mapCache=[], lastBg=-1,lastRoom=-1,cameraX=0,cameraY=0, resetCamera=true, cameraBaseX=0,cameraBaseY=0,baseViewW=640,baseViewH=480, cameraResize=false, hitRows=[], titleAge=0, settings={speed:80,scale:100,music:100,sound:100};
+let core,atlas,bg,skull, mode='main', selection=0, keys=0,touch=0, last=performance.now(),accum=0, mapCache=[], lastBg=-1,lastRoom=-1,cameraX=0,cameraY=0, resetCamera=true, cameraBaseX=0,cameraBaseY=0,baseViewW=640,baseViewH=480, cameraResize=false, hitRows=[], titleAge=0, settings={speed:80,scale:100,music:100,sound:100};
 const saveKey='frozen-fruits-wasm-progress-v4', settingKey='frozen-fruits-wasm-settings-v2';
 let storageOK=true;
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true;}catch{storageOK=false;return false;}};
@@ -58,7 +58,7 @@ async function loadBank(file){if(!file)return;const request=++bankRequest;bankAt
 $('sound-bank').onclick=()=>{unlockAudio();$('bank-import').click();};$('bank-import').onchange=e=>{let f=e.target.files[0];e.target.value='';loadBank(f);};
 addEventListener('pagehide',()=>{music?.dispose();music=null;bankAttempted=false;});
 addEventListener('pageshow',e=>{if(e.persisted){musicUnlocked=false;bankAttempted=false;}});
-function tile(c,t,x,y,source=raw){if(t<0||t>=196)return;c.drawImage(source,t%14*33,Math.floor(t/14)*30,33,30,Math.round(x),Math.round(y),33,30);}
+function tile(c,t,x,y,source=atlas){if(t<0||t>=196)return;c.drawImage(source,t%14*33,Math.floor(t/14)*30,33,30,Math.round(x),Math.round(y),33,30);}
 function crop(c,source,t,sx,sy,w,h,x,y){c.drawImage(source,t%14*33+sx,Math.floor(t/14)*30+sy,w,h,Math.round(x),Math.round(y),w,h);}
 function backdrop(c,n,x,y){c.drawImage(bg,(n%4)*99+(x%3)*33,Math.floor(n/4)*90+(y%3)*30,33,30,x*33,y*30,33,30);}
 function paintTile(i,t,b){let x=i%24,y=Math.floor(i/24);if(range(t,85,100)){backdrop(sc,t-85,x,y);return;}if(t===34||range(t,46,50)){backdrop(sc,b,x,y);if(t!==34)tile(sc,t,x*33,y*30,atlas);return;}tile(sc,t,x*33,y*30);}
@@ -66,7 +66,7 @@ function paintTile(i,t,b){let x=i%24,y=Math.floor(i/24);if(range(t,85,100)){back
 // extensions overlap the next glyph by five pixels; backgrounds use B/C/D.
 const glyphs='abcdefghijklmnopqrstuvwxyz0123456789-.,%()MWBCDST';
 function glyph(ch,x,y,source=atlas){let i=glyphs.indexOf(ch);if(i<0)return;ctx.drawImage(source,(i<46?i:i-46)*10,i<46?420:434,10,14,Math.round(x),Math.round(y),10,14);}
-function label(str,x,y,style=0){let bar=['','B','C','D'][style]||'';if(bar)glyph(bar,x-10,y,raw);for(let ch of str){if(bar)glyph(bar,x,y,raw);glyph(ch,x,y);x+=10;if(ch==='m'||ch==='w'){if(bar)glyph(bar,x,y,raw);glyph(ch.toUpperCase(),x,y);x+=5;}}if(bar)glyph(bar,x,y,raw);return x;}
+function label(str,x,y,style=0){let bar=['','B','C','D'][style]||'';if(bar)glyph(bar,x-10,y,atlas);for(let ch of str){if(bar)glyph(bar,x,y,atlas);glyph(ch,x,y);x+=10;if(ch==='m'||ch==='w'){if(bar)glyph(bar,x,y,atlas);glyph(ch.toUpperCase(),x,y);x+=5;}}if(bar)glyph(bar,x,y,atlas);return x;}
 // These are the exact alternating RGB colors from original tile 122 and
 // font tiles B/C/D. They are textures, not UI content: repeat at 1 backing
 // pixel per stripe (the default display resolution) regardless of Scale.
@@ -127,7 +127,7 @@ function responsiveMainMenu(footer,sx,sy){
 }
 
 function instructions(){const lines=['game instructions','-----------------','','smash all fruits','','dont touch skulls, if you have the same color','','','        never hit a wooden skull','use color switches to change your color','','','take a bomb to destroy all kind of blocks','','                  game control','                  ------------','             left - cursor left, 4 on numpad','            right - cursor right,6 on numpad','       thrust - space,shift    reset progress - del','                 back to menu - esc,return,p'];lines.forEach((s,i)=>label(s,10,20+i*20));for(let i=0;i<6;i++){tile(ctx,21+i,175+40*i,70);tile(ctx,15+i,50+40*i,136);tile(ctx,28+i,200+40*i,216);}tile(ctx,14,340,162);tile(ctx,56,436,260);hitRows.push({index:0,x:hitOffset,y:380+hitOffsetY,w:640,h:40});}
-function hud(){const n=String(core.get_stars());for(let i=0;i<n.length+2;i++)glyph('B',10+i*10,10,raw);ctx.drawImage(stars,10,434,20,14,10,10,20,14);label(n,30,10);}
+function hud(){const n=String(core.get_stars());for(let i=0;i<n.length+2;i++)glyph('B',10+i*10,10,atlas);ctx.drawImage(atlas,10,434,20,14,10,10,20,14);label(n,30,10);}
 // Original 401280 and 407eda-408005: select a map quadrant by the
 // absolute ball position, not by its position relative to the camera. The
 // original 2-pixel render step is normalized to 60 Hz here. Map coordinates
@@ -146,9 +146,9 @@ function updateCamera(dt){const x=core.get_x(),y=core.get_y(),q=quadrant(x,y),tx
 function renderGame(){let room=core.get_room(),b=core.get_background();if(room!==lastRoom||b!==lastBg){mapCache=[];lastRoom=room;lastBg=b;}for(let i=0;i<480;i++){let t=core.get_map(i);if(t!==mapCache[i]){paintTile(i,t,b);mapCache[i]=t;}}
 const cx=Math.round(cameraX),cy=Math.round(cameraY);ctx.save();ctx.beginPath();ctx.rect(0,0,viewW,viewH);ctx.clip();ctx.drawImage(scene,cx,cy,viewW,viewH,0,0,viewW,viewH);ctx.save();ctx.translate(-cx,-cy);
 for(let i=0;i<core.enemy_count();i++){let t=core.enemy_tile(i);if(t>=0)crop(ctx,atlas,t,0,0,core.enemy_width(i),30,core.enemy_x(i)-16.5,core.enemy_y(i)-15);}
-for(let i=0;i<160;i++){let t=core.particle_tile(i);if(t>=0)crop(ctx,range(t,35,41)?atlas:raw,t,core.particle_sx(i),core.particle_sy(i),core.particle_w(i),core.particle_h(i),core.particle_x(i),core.particle_y(i));}
+for(let i=0;i<160;i++){let t=core.particle_tile(i);if(t>=0)crop(ctx,atlas,t,core.particle_sx(i),core.particle_sy(i),core.particle_w(i),core.particle_h(i),core.particle_x(i),core.particle_y(i));}
 const bt=core.get_ball_tile();if(bt>=0)crop(ctx,atlas,bt,0,0,20,20,core.get_x()-10,core.get_y()-9);
-if(core.get_status()===2){let t=clamp(130-core.get_delay()*(1000/15),0,130);for(let i=0;i<8;i++){let a=i*.8+t*.04;tile(ctx,87+Math.floor(t*.2)%8,core.get_win_x()-20-Math.sin(a)*t,core.get_win_y()-18+Math.cos(a)*t,stars);}}
+if(core.get_status()===2){let t=clamp(130-core.get_delay()*(1000/15),0,130);for(let i=0;i<8;i++){let a=i*.8+t*.04;tile(ctx,87+Math.floor(t*.2)%8,core.get_win_x()-20-Math.sin(a)*t,core.get_win_y()-18+Math.cos(a)*t,atlas);}}
 ctx.restore();if(room<=3)hud();
 // Original atlas rectangle (407120). Keep the prompt in the viewport even
 // when the ball is near the edge; it scales with the world and HUD.
@@ -234,5 +234,5 @@ for(const name of ['pointerup','pointercancel','lostpointercapture'])cvs.addEven
 // Pause on visibility loss even if a touch is held; never leave stuck inputs.
 addEventListener('pagehide',clearTouches);
 $('touch-fullscreen').onclick=fullscreen;
-try{let [w,a,r,s,b,k]=await Promise.all([assets.get('game.wasm').then(b=>WebAssembly.instantiate(b,{})),img('tilemap-alpha.png'),img('tilemap.png'),img('stars.png'),img('background.png'),img('skull.png'),assets.get('levels.bin'),Promise.all(assets.config.effects.map(n=>assets.get(n)))]);core=w.instance.exports;atlas=a;raw=r;stars=s;bg=b;skull=k;new Uint8Array(core.memory.buffer,core.level_buffer(),39*481).set(bytes('levels.bin'));new Uint8Array(core.memory.buffer,core.save_buffer(),35).set(progress);core.new_game();updateSettings();persistProgress();resizeViewport();$('loading').hidden=true;cvs.focus();if(!assets.config.siteBank){$('sound-bank').hidden=false;}window.__frozenCore=core;window.__frozenUI={get mode(){return mode;},get selection(){return selection;},get touchMask(){return touch;},get speed(){return settings.speed;},get speedFactor(){return speedFactor();},get music(){return settings.music;},get sound(){return settings.sound;},get track(){return music?.track??2;},get audio(){return music;},get progress(){return [...progress];},get backend(){return music?.ready?'slopgs':'none';},get audioStats(){return music?.stats??null;},get bankLoading(){return bankLoading;},get soundHistory(){return soundHistory;},get viewport(){return {logicalW,logicalH,viewW,viewH,worldMargin,worldMarginY,scale:settings.scale};},get camera(){return {x:cameraX,y:cameraY,baseX:cameraBaseX,baseY:cameraBaseY};},get hitRows(){return hitRows.map(r=>({...r}));},get storageOK(){return storageOK;}};window.__frozenReady=true;render();requestAnimationFrame(frame);}catch(e){$('loading').textContent='Unable to load native WASM: '+e.message;console.error(e);}
+try{let [w,a,b,k]=await Promise.all([assets.get('game.wasm').then(b=>WebAssembly.instantiate(b,{})),img('tilemap.png'),img('background.png'),img('skull.png'),assets.get('levels.bin'),Promise.all(assets.config.effects.map(n=>assets.get(n)))]);core=w.instance.exports;atlas=a;bg=b;skull=k;new Uint8Array(core.memory.buffer,core.level_buffer(),39*481).set(bytes('levels.bin'));new Uint8Array(core.memory.buffer,core.save_buffer(),35).set(progress);core.new_game();updateSettings();persistProgress();resizeViewport();$('loading').hidden=true;cvs.focus();if(!assets.config.siteBank){$('sound-bank').hidden=false;}window.__frozenCore=core;window.__frozenUI={get mode(){return mode;},get selection(){return selection;},get touchMask(){return touch;},get speed(){return settings.speed;},get speedFactor(){return speedFactor();},get music(){return settings.music;},get sound(){return settings.sound;},get track(){return music?.track??2;},get audio(){return music;},get progress(){return [...progress];},get backend(){return music?.ready?'slopgs':'none';},get audioStats(){return music?.stats??null;},get bankLoading(){return bankLoading;},get soundHistory(){return soundHistory;},get viewport(){return {logicalW,logicalH,viewW,viewH,worldMargin,worldMarginY,scale:settings.scale};},get camera(){return {x:cameraX,y:cameraY,baseX:cameraBaseX,baseY:cameraBaseY};},get hitRows(){return hitRows.map(r=>({...r}));},get storageOK(){return storageOK;}};window.__frozenReady=true;render();requestAnimationFrame(frame);}catch(e){$('loading').textContent='Unable to load native WASM: '+e.message;console.error(e);}
 })();

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Extract exact resource payloads from the supplied v1.4.1 installer, without executing it."""
+from collections import deque
 import argparse, hashlib, io, pathlib, struct as s, zlib
 from PIL import Image
 from installer import DEFAULT_INSTALLER, ensure_installer
@@ -42,7 +43,21 @@ w,h,colors,resv,planes,bpp,_,iid=s.unpack_from('<BBBBHHIH',grp,6)
 icon=icons[str(iid)]
 ico=s.pack('<HHH',0,1,1)+s.pack('<BBBBHHII',w,h,colors,resv,planes,bpp,len(icon),22)+icon
 Image.open(io.BytesIO(ico)).convert('RGBA').save(out/'favicon.png')
-# Preserve original RGB atlas and additionally prepare the browser's alpha-keyed atlas.
-im=Image.open(out/'tilemap.png').convert('RGB');rgba=im.convert('RGBA');rgba.putdata([(r,g,b,0 if r>245 and g>245 and b<12 else 255) for r,g,b in im.getdata()]);rgba.save(out/'tilemap-alpha.png')
+# Key #FFFF00 transparency on the tilemap, preserving enclosed yellow pixels in stars and solid yellow tiles.
+im=Image.open(out/'tilemap.png').convert('RGB');rgba=im.convert('RGBA')
+key=lambda p:p[0]>245 and p[1]>245 and p[2]<12
+rgba.putdata([(r,g,b,0 if key((r,g,b)) else 255) for r,g,b in im.getdata()])
+boxes=[(i%14*33,i//14*30,i%14*33+33,i//14*30+30) for i in (*range(87,95),15,21,28,81,101,*range(104,111))]+[(10,434,30,448)]
+for x,y,r,b in boxes:
+ w,h=r-x,b-y
+ q=deque((u,v) for u in range(w) for v in range(h) if (u in (0,w-1) or v in (0,h-1)) and key(im.getpixel((x+u,y+v))));seen=set(q)
+ while q:
+  u,v=q.popleft()
+  for i,j in ((u+1,v),(u-1,v),(u,v+1),(u,v-1)):
+   if 0<=i<w and 0<=j<h and (i,j) not in seen and key(im.getpixel((x+i,y+j))):seen.add((i,j));q.append((i,j))
+ for u in range(w):
+  for v in range(h):
+   if (u,v) not in seen and key(im.getpixel((x+u,y+v))):rgba.putpixel((x+u,y+v),(*im.getpixel((x+u,y+v)),255))
+rgba.save(out/'tilemap.png')
 assert (out/'levels.bin').stat().st_size==39*481
 print('Extracted original graphics, 39 maps, sound effects and MIDI tracks to',out)
