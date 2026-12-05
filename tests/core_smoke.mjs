@@ -474,6 +474,32 @@ c.select_hub(0);
 assert.equal(c.get_room(), 4);
 c.select_hub(5);
 assert.equal(c.get_room(), 4);
+// Enemies keep moving during death (until death menu is ready) and during win.
+{
+  // Death: ball hits spike at (10, 11), zeppelin at (5, 5) keeps moving while dying,
+  // then stops once get_death_ready() is true.
+  fixture([[10, 10, 35], [10, 11, 20], [5, 5, 42], [3, 3, 22]]);
+  while (c.get_status() === 0) tick(1);
+  assert.equal(c.get_status(), 1);
+  let ex0 = c.enemy_x(0);
+  tick(20);
+  assert.ok(!c.get_death_ready());
+  let ex1 = c.enemy_x(0);
+  assert.ok(ex1 !== ex0, "enemy moves while dying");
+  while (!c.get_death_ready()) tick(1);
+  let ex2 = c.enemy_x(0);
+  tick(20);
+  assert.equal(c.enemy_x(0), ex2, "enemy stops once death menu is ready");
+
+  // Win: ball collects only fruit at (10, 11), zeppelin at (5, 5) keeps moving while winning.
+  fixture([[10, 10, 35], [10, 11, 21], [5, 5, 42]]);
+  while (c.get_status() === 0) tick(1);
+  assert.equal(c.get_status(), 2);
+  let wx0 = c.enemy_x(0);
+  tick(20);
+  assert.equal(c.get_status(), 2);
+  assert.ok(c.enemy_x(0) !== wx0, "enemy moves while winning");
+}
 console.log(
-  "PASS: no WASM imports; 35 original maps; matching fruit, mismatched fruit, switch, bomb bounce, teleport, portal animation, skull destruction, ice speed/steering lock, water, spark directions, 44px zeppelin hitbox, guardian patrols/hoses, real hub tube, campaign star, save flag, and vertical side-probe collision.",
+  "PASS: no WASM imports; 35 original maps; matching fruit, mismatched fruit, switch, bomb bounce, teleport, portal animation, skull destruction, ice speed/steering lock, water, spark directions, 44px zeppelin hitbox, guardian patrols/hoses, real hub tube, campaign star, save flag, vertical side-probe collision, and enemy motion during death/win.",
 );

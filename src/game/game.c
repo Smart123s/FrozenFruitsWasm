@@ -676,7 +676,8 @@ EXPORT void tick(int keys, float dt) {
           new_game();
       } else
         returnhub();
-    }
+    } else
+      update_enemies(dt);
     return;
   }
   float dir = (keys & 2 ? 1.f : 0.f) - (keys & 1 ? 1.f : 0.f);

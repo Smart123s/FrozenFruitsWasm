@@ -899,9 +899,12 @@
   }
   function hud() {
     const n = String(core.get_stars());
-    for (let i = 0; i < n.length + 2; i++) glyph("B", 10 + i * 10, 10, atlas);
+    for (let i = 0; i < n.length + 3; i++) {
+      glyph("B", 8 + i * 10, 10, atlas);
+      glyph("B", 8 + i * 10, 12, atlas);
+    }
     ctx.drawImage(atlas, 10, 434, 20, 14, 10, 10, 20, 14);
-    label(n, 30, 10);
+    label(n, 32, 13);
   }
   // Original 401280 and 407eda-408005: select a map quadrant by the
   // absolute ball position, not by its position relative to the camera. The
