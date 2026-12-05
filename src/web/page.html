@@ -1,16 +1,60 @@
 <!doctype html>
 <html lang="en">
-  <head>
+
+<head>
     <meta charset="utf-8">
-    <meta name="viewport"
-      content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>Frozen Fruits</title>
     <!--__FAVICON__-->
     <!--__STYLE__-->
-  </head>
-  <body>
-    <main
-      id="shell"><div class="toolbar"><button id="fullscreen">Fullscreen</button><button id="sound-bank" title="Load your local Windows gm.dls sound bank" hidden>Load Windows soundfont</button><select id="game-select" aria-label="Game"><option value="1">Frozen Fruits</option><option value="2">Frozen Fruits 2</option></select><select id="practice" aria-label="Room"><option value="main">Main menu</option><option value="hub">Hub</option></select></div><div class="stage" id="stage"><canvas id="game" tabindex="0" aria-label="Frozen Fruits game"></canvas><div class="loading" id="loading">Loading native WASM...</div><button class="touch-exit" id="touch-fullscreen" aria-label="Exit fullscreen">Exit full</button></div><p class="hint">Arrows: move / menu &middot; Space / Shift: start / speed &middot; Enter: select &middot; Esc / P: pause &middot; F: fullscreen &middot; Scale: &larr; / &rarr; in menus</p><p class="hint touch-hint">Touch: hold left / right edges to steer, center to start or speed up, top center to pause. In menus tap a choice or the left / right part of a setting to decrease / increase.</p><p class="hint">Original games: <a href="https://www.blueskied.com/Fruits_setup_1.4.1.exe" target="_blank" rel="noopener noreferrer">Frozen Fruits</a> / <a href="https://www.blueskied.com/Fruits2_setup.exe" target="_blank" rel="noopener noreferrer">Frozen Fruits 2</a> &middot; MIDI synthesizer: <a href="https://github.com/sloptainment/slopgs" target="_blank" rel="noopener noreferrer">SlopGS</a> &middot; Soundfont: <a href="https://museo.hardlimit.com/biblioteca/descarga_archivo.php?id=228&publicacion=Nmero58&ruta=/Tomb/DIRECTX&archivo=GM16.DLS" target="_blank" rel="noopener noreferrer">GM16.DLS</a> &middot; WASM port: AI-assisted</p><p class="hint">Due to browser security policies, music can only start after your first click or key press.</p><input type="file" id="save-import" accept=".dat,application/octet-stream" hidden><input type="file" id="bank-import" accept=".dls,application/octet-stream" hidden></main>
+</head>
+
+<body>
+    <main id="shell">
+        <div class="toolbar">
+            <button id="fullscreen">Fullscreen</button>
+            <button id="sound-bank" title="Load your local Windows gm.dls sound bank" hidden>
+                Load Windows soundfont
+            </button>
+            <select id="game-select" aria-label="Game">
+                <option value="1">Frozen Fruits</option>
+                <option value="2">Frozen Fruits 2</option>
+            </select><select id="practice" aria-label="Room">
+                <option value="main">Main menu</option>
+                <option value="hub">Hub</option>
+            </select>
+        </div>
+        <div class="stage" id="stage">
+            <canvas id="game" tabindex="0" aria-label="Frozen Fruits game"></canvas>
+            <div class="loading" id="loading">Loading native WASM...</div>
+            <button class="touch-exit" id="touch-fullscreen" aria-label="Exit fullscreen">Exit full</button>
+        </div>
+        <p class="hint">Arrows: move / menu &middot; Space / Shift: start / speed &middot; Enter: select &middot; Esc /
+            P: pause &middot; F: fullscreen &middot; Scale: &larr; / &rarr; in menus</p>
+        <p class="hint touch-hint">Touch: hold left / right edges to steer, center to start or speed up, top center to
+            pause. In menus tap a choice or the left / right part of a setting to decrease / increase.</p>
+        <p class="hint">Original games:
+            <a href="https://www.blueskied.com/Fruits_setup_1.4.1.exe" target="_blank" rel="noopener noreferrer">
+                Frozen Fruits
+            </a> /
+            <a href="https://www.blueskied.com/Fruits2_setup.exe" target="_blank" rel="noopener noreferrer">
+                Frozen Fruits 2
+            </a>
+            &middot; MIDI synthesizer:
+            <a href="https://github.com/sloptainment/slopgs" target="_blank" rel="noopener noreferrer">
+                SlopGS
+            </a>
+            &middot; Soundfont:
+            <a href="https://museo.hardlimit.com/biblioteca/descarga_archivo.php?id=228&publicacion=Nmero58&ruta=/Tomb/DIRECTX&archivo=GM16.DLS"
+                target="_blank" rel="noopener noreferrer">
+                GM16.DLS
+            </a> &middot; AI generated WASM port
+        </p>
+        <p class="hint">Due to browser security policies, music can only start after your first click or key press.</p>
+        <input type="file" id="save-import" accept=".dat,application/octet-stream" hidden>
+        <input type="file" id="bank-import" accept=".dls,application/octet-stream" hidden>
+    </main>
     <!--__SCRIPTS__-->
-  </body>
+</body>
+
 </html>
