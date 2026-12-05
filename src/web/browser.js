@@ -1322,8 +1322,12 @@
     );
     row("back to main menu", xx, yy + 20 * j++, 8);
   }
+  function fullscreenEl() {
+    return document.fullscreenElement || document.webkitFullscreenElement ||
+      (stage.classList.contains("ios-fullscreen") ? stage : null);
+  }
   function resizeViewport() {
-    const fs = document.fullscreenElement === stage,
+    const fs = fullscreenEl() === stage,
       rect = stage.getBoundingClientRect();
     const baseW = fs
         ? Math.max(640, Math.round(480 * rect.width / Math.max(1, rect.height)))
@@ -1769,6 +1773,9 @@
           document.exitFullscreen().catch(() => {});
         } else if (document.webkitFullscreenElement) {
           document.webkitExitFullscreen?.();
+        } else if (stage.classList.contains("ios-fullscreen")) {
+          stage.classList.remove("ios-fullscreen");
+          onFullscreenChange();
         }
         stopMIDI();
         syncIOSAudio();
@@ -1807,10 +1814,29 @@
     playSound("bleep1.wav");
   }
   async function fullscreen() {
+    cvs.focus({ preventScroll: true });
+    if (isIOS) {
+      stage.classList.toggle("ios-fullscreen");
+      onFullscreenChange();
+      return;
+    }
     try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else if (stage.requestFullscreen) await stage.requestFullscreen();
-      else throw Error("This browser does not support element fullscreen.");
+      if (fullscreenEl()) {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if (document.webkitExitFullscreen) {
+          await document.webkitExitFullscreen();
+        }
+      } else if (stage.requestFullscreen) {
+        await stage.requestFullscreen();
+      } else if (stage.webkitRequestFullscreen) {
+        if (typeof Element !== "undefined" && Element.ALLOW_KEYBOARD_INPUT) {
+          await stage.webkitRequestFullscreen(Element.ALLOW_KEYBOARD_INPUT);
+        } else {
+          await stage.webkitRequestFullscreen();
+        }
+      } else {
+        throw Error("This browser does not support element fullscreen.");
+      }
     } catch (e) {
       console.warn("Fullscreen unavailable:", e.message);
     }
@@ -1820,14 +1846,16 @@
     unlockAudio();
     fullscreen();
   };
-  document.addEventListener("fullscreenchange", () => {
-    $("fullscreen").textContent = document.fullscreenElement
+  function onFullscreenChange() {
+    $("fullscreen").textContent = fullscreenEl()
       ? "Exit fullscreen"
       : "Fullscreen";
     resizeViewport();
     cvs.focus({ preventScroll: true });
     render();
-  });
+  }
+  document.addEventListener("fullscreenchange", onFullscreenChange);
+  document.addEventListener("webkitfullscreenchange", onFullscreenChange);
   addEventListener("resize", () => {
     resizeViewport();
     render();
@@ -1928,66 +1956,93 @@
     ShiftLeft: 4,
     ShiftRight: 4,
   };
+  const keyFallback = {
+    " ": "Space",
+    Shift: "ShiftLeft",
+    Enter: "Enter",
+    Escape: "Escape",
+    Esc: "Escape",
+    ArrowLeft: "ArrowLeft",
+    ArrowRight: "ArrowRight",
+    ArrowUp: "ArrowUp",
+    ArrowDown: "ArrowDown",
+    Delete: "Delete",
+    Backspace: "Backspace",
+    p: "KeyP",
+    f: "KeyF",
+    o: "KeyO",
+    a: "KeyA",
+    d: "KeyD",
+  };
+  function eventCode(e) {
+    if (e.code && e.code !== "Unidentified") return e.code;
+    if (!e.key) return "";
+    return keyFallback[e.key] || keyFallback[e.key.toLowerCase()] || "";
+  }
   addEventListener("keydown", (e) => {
     if (
       !core || e.target instanceof HTMLSelectElement ||
       e.target instanceof HTMLInputElement
     ) return;
-    if (["Space", "ShiftLeft", "ShiftRight"].includes(e.code)) {
-      heldThrust.add(e.code);
+    const code = eventCode(e), keyLower = e.key?.toLowerCase();
+    if (["Space", "ShiftLeft", "ShiftRight"].includes(code)) {
+      heldThrust.add(code);
     }
     unlockAudio();
-    if (e.code === "KeyF" && !e.repeat) {
+    if ((code === "KeyF" || keyLower === "f") && !e.repeat) {
       e.preventDefault();
       fullscreen();
       return;
     }
-    if (e.code === "KeyO" && !e.repeat) {
+    if ((code === "KeyO" || keyLower === "o") && !e.repeat) {
       e.preventDefault();
       toggleTextures(1);
       return;
     }
-    if (e.code === "KeyP" && (mode === "game" || mode === "pause")) {
+    if (
+      (code === "KeyP" || keyLower === "p") &&
+      (mode === "game" || mode === "pause")
+    ) {
       e.preventDefault();
       if (!e.repeat) pause();
       return;
     }
     if (mode === "game") {
-      if (e.code in kmap) {
+      if (code in kmap) {
         e.preventDefault();
-        keys |= kmap[e.code];
-        if (kmap[e.code] === 4 && !e.repeat) syncStartInput();
-      } else if ((e.code === "Escape" || e.code === "Enter") && !e.repeat) {
+        keys |= kmap[code];
+        if (kmap[code] === 4 && !e.repeat) syncStartInput();
+      } else if ((code === "Escape" || code === "Enter") && !e.repeat) {
         e.preventDefault();
         pause();
       }
       return;
     }
-    if (e.code === "ArrowUp" || e.code === "Numpad8") {
+    if (code === "ArrowUp" || code === "Numpad8") {
       e.preventDefault();
       moveSelection(-1);
-    } else if (e.code === "ArrowDown" || e.code === "Numpad2") {
+    } else if (code === "ArrowDown" || code === "Numpad2") {
       e.preventDefault();
       moveSelection(1);
-    } else if (e.code === "ArrowLeft" || e.code === "ArrowRight") {
+    } else if (code === "ArrowLeft" || code === "ArrowRight") {
       e.preventDefault();
       if (["main", "pause", "death"].includes(mode)) {
-        let d = e.code === "ArrowRight" ? 1 : -1;
+        let d = code === "ArrowRight" ? 1 : -1;
         if (selection === 3) changeSpeed(d);
         else if (selection === 4) changeScale(d);
         else if (selection === 5) changeMusic(d);
         else if (selection === 6) changeSound(d);
         else if (selection === 7) toggleTextures(d);
       }
-    } else if ((e.code === "Space" || e.code === "Enter") && !e.repeat) {
+    } else if ((code === "Space" || code === "Enter") && !e.repeat) {
       if (e.target instanceof HTMLButtonElement) return;
       e.preventDefault();
       activate();
-    } else if (e.code === "Escape" && !e.repeat) {
+    } else if (code === "Escape" && !e.repeat) {
       if (mode === "pause") setMode("game");
       else if (mode === "instructions" || mode === "quit") setMode("main");
     } else if (
-      (e.code === "Delete" || e.code === "Backspace") && mode === "main" &&
+      (code === "Delete" || code === "Backspace") && mode === "main" &&
       selection === 0
     ) {
       e.preventDefault();
@@ -2004,11 +2059,12 @@
     }
   });
   addEventListener("keyup", (e) => {
-    heldThrust.delete(e.code);
-    if (e.code in kmap) {
-      if (kmap[e.code] === 4 && heldThrust.size) keys |= 4;
-      else keys &= ~kmap[e.code];
-      if (kmap[e.code] === 4) syncStartInput();
+    const code = eventCode(e);
+    heldThrust.delete(code);
+    if (code in kmap) {
+      if (kmap[code] === 4 && heldThrust.size) keys |= 4;
+      else keys &= ~kmap[code];
+      if (kmap[code] === 4) syncStartInput();
     }
   });
   addEventListener("blur", () => {
