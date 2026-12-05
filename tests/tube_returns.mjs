@@ -1,0 +1,21 @@
+import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {execFileSync} from 'node:child_process';import assert from 'node:assert/strict';
+const root=new URL('../',import.meta.url),tmp=fs.mkdtempSync(path.join(os.tmpdir(),'frozen-tubes-')),out=path.join(tmp,'test.wasm');
+try {
+ execFileSync(process.env.CLANG||'clang',['--target=wasm32','-O3','-nostdlib','-fno-builtin','-Wl,--no-entry','-Wl,--export-all','-Wl,--initial-memory=262144','-Wl,--max-memory=262144','-o',out,'tests/tube_harness.c'],{cwd:root});
+ const c=(await WebAssembly.instantiate(fs.readFileSync(out),{})).instance.exports,data=fs.readFileSync(new URL('.cache/assets/original/levels/levels.bin',root)),buf=new Uint8Array(c.memory.buffer,c.level_buffer(),data.length),solved=new Uint8Array(c.memory.buffer,c.save_buffer(),35);
+ const order=[1,2,3,4,14,15,16,17,18,11,12,13,5,6,7,8,9,10,...Array.from({length:21},(_,i)=>i+19)];
+ const xs=[12,13,15,16,18,6,7,8,3,4,5,6,4,5,14,15,17,18,19,20,21,22,3,4,5,6,7,8,14,15,16,17,19,20,21],ys=[3,3,3,3,3,8,8,8,16,16,16,16,4,4,5,5,6,5,4,3,2,1,2,2,2,2,2,2,3,3,3,3,3,3,3];
+ const tick=(n,k=0)=>{for(let i=0;i<n;i++)c.tick(k,1/120)};const start=()=>{tick(1);tick(1,4);tick(1);assert.equal(c.get_waiting(),0)};
+ for(let n=0;n<35;n++){
+  const h=n<12?1:n<22?2:3,tx=xs[n]-1,ty=ys[n]-1,off=(order[n+4]-1)*481;
+  buf.set(data);solved.fill(0);assert.equal(data[(h-1)*481+ty*24+tx],101);
+  buf.fill(34,off,off+480);buf[off+250]=35;buf[off+274]=21;
+  c.test_hub(n);assert.equal(c.get_room(),h);c.get_events();assert.equal(c.test_tube(n),2);assert.equal(c.get_events()&64,0,"selector tube must not emit the teleport sound");assert.equal(c.get_room(),n+5);assert.equal(c.get_waiting(),3);
+  start();tick(30);assert.equal(c.get_status(),2);assert.equal(c.get_stars(),1);assert.equal(c.get_saveflag(),1);
+  tick(300,4);assert.equal(c.get_room(),h);assert.equal(c.get_map(ty*24+tx),102);assert.equal(c.get_x(),tx*33+10);assert.equal(c.get_y(),(ty+1)*30+9);assert.equal(c.get_waiting(),3);
+  tick(240,6);assert.equal(c.get_x(),tx*33+10);assert.equal(c.get_y(),(ty+1)*30+9);assert.equal(c.get_waiting(),3);start();tick(1);assert.ok(c.get_y()>(ty+1)*30+9);
+  // Leave-level flow returns below the same tube without awarding a star.
+  solved.fill(0);c.test_hub(n);assert.equal(c.test_tube(n),2);c.leave_room();assert.equal(c.get_room(),h);assert.equal(c.get_x(),tx*33+10);assert.equal(c.get_y(),(ty+1)*30+9);assert.equal(c.get_stars(),0);assert.ok(c.get_waiting());
+ }
+ console.log('PASS: all 35 original tube coordinates in all three hubs; completion and leave-level return, stars, held-thrust lockout, and release-press-release restart. Puzzle completion uses one-fruit fixtures.');
+} finally {fs.rmSync(tmp,{recursive:true,force:true});}

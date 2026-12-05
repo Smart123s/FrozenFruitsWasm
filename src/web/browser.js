@@ -1,0 +1,222 @@
+/* Native WASM simulation; Canvas2D, browser audio, storage and input adapter. */
+(async()=>{
+'use strict';
+const $=id=>document.getElementById(id), cvs=$('game'), stage=$('stage'), screen=cvs.getContext('2d',{alpha:false}), scene=document.createElement('canvas'), sc=scene.getContext('2d',{alpha:false});
+let ctx=screen;
+const menuCredits=document.createElement('canvas'), menuFooter=document.createElement('canvas');
+let menuArtReady=false;
+cvs.width=640;cvs.height=480;scene.width=792;scene.height=600;ctx.imageSmoothingEnabled=false;sc.imageSmoothingEnabled=false;
+const assets=window.FrozenAssets, bytes=assets.bytes, img=assets.image;
+const clamp=(v,l,h)=>Math.max(l,Math.min(h,v)), range=(v,a,b)=>v>=a&&v<=b;
+let logicalW=640,logicalH=480,displayBaseW=640,viewW=640,viewH=480,worldMargin=0,worldMarginY=0,hitOffset=0,hitOffsetY=0;
+const heldThrust=new Set(), touchPointers=new Map();
+let core,atlas,raw,stars,bg,skull, mode='main', selection=0, keys=0,touch=0, last=performance.now(),accum=0, mapCache=[], lastBg=-1,lastRoom=-1,cameraX=0,cameraY=0, resetCamera=true, cameraBaseX=0,cameraBaseY=0,baseViewW=640,baseViewH=480, cameraResize=false, hitRows=[], titleAge=0, settings={speed:80,scale:100,music:true,sound:true};
+const saveKey='frozen-fruits-wasm-progress-v4', settingKey='frozen-fruits-wasm-settings-v2';
+let storageOK=true;const notice=t=>{$('display-status').textContent=t;};
+const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true;}catch{storageOK=false;return false;}};
+const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d;}catch{return d;}};
+const normalized=a=>Array.from({length:35},(_,i)=>a?.[i]?1:0);
+const tally=a=>a.reduce((n,v)=>n+v,0);
+const legacy=read('frozen-fruits-wasm-slots-v2',[]), legacyActive=read('frozen-fruits-wasm-active-slot-v3',-1);
+const best=a=>a.map(normalized).sort((a,b)=>tally(b)-tally(a))[0]||normalized(null);
+let progress=normalized(read(saveKey,legacy?.[legacyActive]||best(Array.isArray(legacy)?legacy:[])||read('frozen-fruits-wasm-save-v1',null)));
+if(read(saveKey,null)===null&&!tally(progress))progress=normalized(read('frozen-fruits-wasm-save-v1',progress));
+settings={...settings,...read(settingKey,{})};settings.speed=clamp(Number.isFinite(Number(settings.speed))?Math.round(Number(settings.speed)/2)*2:80,0,100);settings.scale=clamp(Math.round((Number(settings.scale)||100)/10)*10,50,200);settings.music=!!settings.music;settings.sound=!!settings.sound;delete settings.stretch;
+function persistProgress(){if(!store(saveKey,progress))notice('Browser storage is unavailable. Use save game to export a backup.');}
+function save(){if(!core||core.get_practice())return;progress=[...new Uint8Array(core.memory.buffer,core.save_buffer(),35)];persistProgress();}
+// Keep the original file format, using only the first of its five records.
+function encodeSave(){return Uint8Array.from({length:175},(_,i)=>i<35&&progress[i]?0:1);}
+function decodeSave(b){if(![35,175].includes(b.length)||b.some(v=>v!==0&&v!==1))throw Error('Expected the original 175-byte savegame.dat or a 35-byte record (0/1 completion flags).');return best(Array.from({length:b.length/35},(_,i)=>Array.from(b.subarray(i*35,i*35+35),v=>1-v)));}
+function exportSave(){const a=document.createElement('a'),u=URL.createObjectURL(new Blob([encodeSave()],{type:'application/octet-stream'}));a.href=u;a.download='savegame.dat';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);notice('Save exported: '+tally(progress)+' stars.');}
+async function importSave(file){if(!file)return;try{const next=decodeSave(new Uint8Array(await file.arrayBuffer()));if(tally(progress)&&!confirm('Replace current progress with this savegame.dat?'))return;progress=next;new Uint8Array(core.memory.buffer,core.save_buffer(),35).set(progress);persistProgress();selection=0;render();notice(storageOK?'Save loaded. Select start game to continue.':'Save loaded for this session; browser storage is unavailable.');}catch(e){notice('Load failed: '+e.message);}}
+$('save-import').onchange=e=>{let f=e.target.files[0];e.target.value='';importSave(f);};
+// WAV effects are the original embedded PCM data. Decode once, play independent voices.
+let soundCtx,fx={},lastSound={},soundHistory=[],music=null,musicUnlocked=false,bankAttempted=false,bankLoading=false,bankRequest=0;
+function audioContext(){if(!soundCtx)soundCtx=new (window.AudioContext||window.webkitAudioContext)();return soundCtx;}
+function pcmWav(name){let b=bytes(name),d=new DataView(b.buffer),f=0,p=0,n=0;for(let i=12;i+8<=b.length;){let id=String.fromCharCode(...b.subarray(i,i+4)),len=d.getUint32(i+4,true);if(id==='fmt ')f=i+8;if(id==='data'){p=i+8;n=Math.min(len,b.length-p);break;}i+=8+len+(len&1);}if(!f||!p||d.getUint16(f,true)!==1)throw Error('Invalid original PCM WAV '+name);let ch=d.getUint16(f+2,true),rate=d.getUint32(f+4,true),bits=d.getUint16(f+14,true),stride=ch*bits/8,len=Math.floor(n/stride),buf=audioContext().createBuffer(ch,len,rate);for(let c=0;c<ch;c++){let a=buf.getChannelData(c);for(let i=0;i<len;i++){let q=p+i*stride+c*bits/8;a[i]=bits===8?(b[q]-128)/128:d.getInt16(q,true)/32768;}}return buf;}
+function playSound(n,vol=.5){if(!settings.sound||!musicUnlocked||!assets.has(n))return;let t=performance.now();if(t-(lastSound[n]??-1000)<(n==='bouncesound.wav'?55:20))return;lastSound[n]=t;try{let ac=audioContext(),b=fx[n]||(fx[n]=pcmWav(n)),s=ac.createBufferSource(),g=ac.createGain();s.buffer=b;g.gain.value=vol;s.connect(g);g.connect(ac.destination);s.onended=()=>{s.disconnect();g.disconnect();};s.start();soundHistory.push(n);if(soundHistory.length>100)soundHistory.shift();}catch(e){console.warn('Sound effect:',e.message);}}
+function player(){if(!music)music=new FrozenMusic(audioContext(),notice);return music;}
+function stopMIDI(){music?.setEnabled(false);}
+function tryMusic(){if(!settings.music||mode==='quit')return;player().setEnabled(true);}
+function unlockAudio(){musicUnlocked=true;try{let ac=audioContext();ac.resume().then(()=>{tryMusic();if(!bankAttempted&&settings.music&&mode!=='quit')tryDefaultBank();}).catch(()=>{});}catch{}}
+function updateSettings(){store(settingKey,settings);}
+function toggleMusic(){settings.music=!settings.music;if(settings.music){tryMusic();unlockAudio();}else stopMIDI();updateSettings();}
+async function activateBank(buffer,name,request){
+ if(request!==bankRequest)return;let p=player();const ok=await p.loadBank(buffer);if(!ok||request!==bankRequest)return;
+ $('sound-bank').textContent='Load Windows soundfont (active)';notice('Music: '+name+' | SlopGS WASM, 22050 Hz');tryMusic();
+}
+async function tryDefaultBank(){
+ if(bankAttempted)return;bankAttempted=true;
+ if(!assets.config.siteBank){notice('Load Windows soundfont (gm.dls) to enable MIDI music.');return;}
+ const request=++bankRequest;bankLoading=true;
+ try{let b=await fetch(assets.path('gm.dls'));if(!b.ok)throw Error('HTTP '+b.status);await activateBank(await b.arrayBuffer(),'gm.dls',request);}
+ catch(e){if(request===bankRequest)notice('Windows soundfont not available on this site. Load your local gm.dls to enable music.');}
+ finally{if(request===bankRequest)bankLoading=false;}
+}
+async function loadBank(file){if(!file)return;const request=++bankRequest;bankAttempted=true;bankLoading=true;try{await audioContext().resume();await activateBank(await file.arrayBuffer(),file.name,request);}catch(e){if(request===bankRequest)notice('Sound bank could not be loaded: '+e.message);}finally{if(request===bankRequest)bankLoading=false;}}
+$('sound-bank').onclick=()=>{unlockAudio();$('bank-import').click();};$('bank-import').onchange=e=>{let f=e.target.files[0];e.target.value='';loadBank(f);};
+addEventListener('pagehide',()=>{music?.dispose();music=null;bankAttempted=false;});
+addEventListener('pageshow',e=>{if(e.persisted){musicUnlocked=false;bankAttempted=false;notice('Click or press a key to resume audio.');}});
+function tile(c,t,x,y,source=raw){if(t<0||t>=196)return;c.drawImage(source,t%14*33,Math.floor(t/14)*30,33,30,Math.round(x),Math.round(y),33,30);}
+function crop(c,source,t,sx,sy,w,h,x,y){c.drawImage(source,t%14*33+sx,Math.floor(t/14)*30+sy,w,h,Math.round(x),Math.round(y),w,h);}
+function backdrop(c,n,x,y){c.drawImage(bg,(n%4)*99+(x%3)*33,Math.floor(n/4)*90+(y%3)*30,33,30,x*33,y*30,33,30);}
+function paintTile(i,t,b){let x=i%24,y=Math.floor(i/24);if(range(t,85,100)){backdrop(sc,t-85,x,y);return;}if(t===34||range(t,46,50)){backdrop(sc,b,x,y);if(t!==34)tile(sc,t,x*33,y*30,atlas);return;}tile(sc,t,x*33,y*30);}
+// Bitmap font from the original atlas (402320, 402520). The original M/W
+// extensions overlap the next glyph by five pixels; backgrounds use B/C/D.
+const glyphs='abcdefghijklmnopqrstuvwxyz0123456789-.,%()MWBCDST';
+function glyph(ch,x,y,source=atlas){let i=glyphs.indexOf(ch);if(i<0)return;ctx.drawImage(source,(i<46?i:i-46)*10,i<46?420:434,10,14,Math.round(x),Math.round(y),10,14);}
+function label(str,x,y,style=0){let bar=['','B','C','D'][style]||'';if(bar)glyph(bar,x-10,y,raw);for(let ch of str){if(bar)glyph(bar,x,y,raw);glyph(ch,x,y);x+=10;if(ch==='m'||ch==='w'){if(bar)glyph(bar,x,y,raw);glyph(ch.toUpperCase(),x,y);x+=5;}}if(bar)glyph(bar,x,y,raw);return x;}
+// These are the exact alternating RGB colors from original tile 122 and
+// font tiles B/C/D. They are textures, not UI content: repeat at 1 backing
+// pixel per stripe (the default display resolution) regardless of Scale.
+const stripeColors=[['#001031','#000810'],['#31217b','#21185a'],['#395a18','#394a21'],['#943100','#842900']];
+const stripePatterns=new Map();
+function stripePattern(style){if(!stripePatterns.has(style)){const c=document.createElement('canvas');c.width=1;c.height=2;const g=c.getContext('2d');stripeColors[style].forEach((color,i)=>{g.fillStyle=color;g.fillRect(0,i,1,1);});stripePatterns.set(style,screen.createPattern(c,'repeat'));}return stripePatterns.get(style);}
+function pixelRect(x,y,w,h,draw){const m=ctx.getTransform(),l=Math.round(x*m.a+m.e),t=Math.round(y*m.d+m.f),r=Math.round((x+w)*m.a+m.e),b=Math.round((y+h)*m.d+m.f);if(r<=l||b<=t)return;ctx.save();ctx.setTransform(1,0,0,1,l,t);try{draw(r-l,b-t);}finally{ctx.restore();}}
+function striped(x,y,w,h,style=0,border=false){pixelRect(x,y,w,h,(pw,ph)=>{ctx.fillStyle=stripePattern(style);ctx.fillRect(0,0,pw,ph);if(border){ctx.fillStyle='#2131a5';ctx.fillRect(0,0,pw,1);ctx.fillRect(0,0,1,ph);ctx.fillStyle='#7b8cde';ctx.fillRect(pw-1,0,1,ph);ctx.fillRect(0,ph-1,pw,1);}});}
+function panel(x,y,cols,rows){striped(x,y,cols*33,rows*30,0,true);}
+function plusGlyph(x,y){glyph('-',x,y);ctx.fillStyle='#ef7300';ctx.fillRect(Math.round(x)+4,Math.round(y)+3,2,6);}
+function row(str,x,y,index,style=0,value='',valueX=0){
+ const adjust=index===3||index===4,selected=selection===index,st=selected?1:style;
+ // A single strip fills the entire row, including the gap before its value.
+ const width=210;if(st)striped(x-10,y,width,14,st);
+ label(str,x,y);const r={index,x:x-10+hitOffset,y:y+hitOffsetY,w:width,h:19};
+ if(adjust){const minus=x+99,plus=x+181;glyph('-',minus,y);label(value,x+114+(60-value.length*10)/2,y);plusGlyph(plus,y);r.minusX=minus+hitOffset;r.plusX=plus+hitOffset;r.split=x+112+hitOffset;}
+ else if(value)label(value,valueX,y);
+ hitRows.push(r);
+}
+// Preserve all hit-test subregions when a panel is reflowed at high zoom.
+function mapHitRows(x,y,sx,sy){hitRows=hitRows.map(r=>{const out={...r,x:x+r.x*sx,y:y+r.y*sy,w:r.w*sx,h:r.h*sy};for(const k of ['minusX','plusX','split'])if(k in r)out[k]=x+r[k]*sx;return out;});}
+// Composite the atlas at native integer coordinates before any resizing.
+// This avoids seams between tiles caused by individually scaled drawImage calls.
+function layer(c,w,h,draw){if(c.width!==w||c.height!==h){c.width=w;c.height=h;}const old=ctx;ctx=c.getContext('2d');ctx.setTransform(1,0,0,1,0,0);ctx.imageSmoothingEnabled=false;ctx.clearRect(0,0,w,h);try{draw();}finally{ctx=old;}}
+function prepareMenuArt(){if(menuArtReady)return;layer(menuFooter,660,60,()=>{for(let x=0;x<20;x++){tile(ctx,154+x,x*33,0);tile(ctx,174+x,x*33,30);}});menuArtReady=true;}
+// Atlas tile 137 is uniformly RGB(8,16,90). Fill instead of tiling it.
+function mainBackground(){prepareMenuArt();ctx.fillStyle='#08105a';ctx.fillRect(0,0,logicalW,logicalH);const h=Math.min(60,Math.floor(logicalH*.17));ctx.drawImage(menuFooter,0,0,640,60,0,logicalH-h,logicalW,h);return h;}
+function mainMenu(){panel(0,0,7,7);
+row('start game',19,10,0,0,'('+tally(progress)+')',136);row('save game',19,30,1);row('load game',19,50,2);row('gamespeed',19,70,3,0,'('+settings.speed+')',124);row('scale',19,90,4,0,'('+settings.scale+'%)',124);row('music',19,110,5,0,settings.music?'on':'off',83);row('sound',19,130,6,0,settings.sound?'on':'off',79);row('instructions',19,150,7);row('quit game',19,170,8);
+}
+// Scale every element, but reflow the composition rather than cropping a
+// scaled 640x480 screenshot. Fit only when the available area is too small.
+// The native 640x480 arrangement is unchanged at 100 percent.
+function responsiveMainMenu(footer){
+ const header=Math.min(110,Math.floor(logicalH*.23)),bottom=logicalH-footer-24;
+ const fit=Math.min(1,(logicalW-24)/429,Math.max(1,bottom-header)/210);
+ const pw=Math.round(231*fit),ph=Math.round(210*fit),cw=Math.round(165*fit),ch=Math.round(150*fit),gap=Math.round(33*fit),group=pw+cw+gap;
+ const x=Math.round(clamp((logicalW-group)/2+26.5*fit,12,logicalW-group-12)),y=Math.round(clamp(logicalH*225/480-ph/2,header,bottom-ph));
+ hitOffset=hitOffsetY=0;ctx.save();ctx.translate(x,y);ctx.scale(pw/231,ph/210);mainMenu();ctx.restore();
+ mapHitRows(x,y,pw/231,ph/210);
+ layer(menuCredits,165,150,()=>{ctx.drawImage(skull,0,0);const offset=150-((30+titleAge*(1000/15)*.5)%450);for(const [str,tx,ty] of [['blueskied.com',394,130],['productions',414,147],['presents',430,170],['frozen fruits',398,210],['written by',415,250],['karl hofer',420,270],['in 2000-2007',415,290],['visit',408,365],['website',408,381],['for more',408,397],['free games',408,413]]){let sy=Math.round(ty+offset);if(sy>153&&sy<288)label(str,tx-396,sy-150);}});
+ ctx.drawImage(menuCredits,x+pw+gap,y+Math.round((ph-ch)/2),cw,ch);
+ const lf=Math.min(1,(logicalW-30)/296,header/110),lw=Math.round(296*lf),lh=Math.round(53*lf),phase=1-Math.abs((titleAge/4.575+100/305)%2-1);
+ const lx=Math.round(15+Math.max(0,logicalW-lw-39)*phase),ly=Math.round((30+27*Math.cos(titleAge*2.7))*lf);ctx.drawImage(atlas,0,270,296,53,lx,ly,lw,lh);
+ label('v1.4',10,logicalH-footer-20);
+}
+
+function instructions(){const lines=['game instructions','-----------------','','smash all fruits','','dont touch skulls, if you have the same color','','','        never hit a wooden skull','use color switches to change your color','','','take a bomb to destroy all kind of blocks','','                  game control','                  ------------','             left - cursor left, 4 on numpad','            right - cursor right,6 on numpad','       thrust - space,shift    reset progress - del','                 back to menu - esc,return,p'];lines.forEach((s,i)=>label(s,10,20+i*20));for(let i=0;i<6;i++){tile(ctx,21+i,175+40*i,70);tile(ctx,15+i,50+40*i,136);tile(ctx,28+i,200+40*i,216);}tile(ctx,14,340,162);tile(ctx,56,436,260);hitRows.push({index:0,x:hitOffset,y:380+hitOffsetY,w:640,h:40});}
+function hud(){const n=String(core.get_stars());for(let i=0;i<n.length+2;i++)glyph('B',10+i*10,10,raw);ctx.drawImage(stars,10,434,20,14,10,10,20,14);label(n,30,10);}
+// Original 401280 and 407eda-408005: select a map quadrant by the
+// absolute ball position, not by its position relative to the camera. The
+// original 2-pixel render step is normalized to 60 Hz here. Map coordinates
+// include the port's outer tile border and the ball's center (10,9).
+function quadrant(x,y){return {right:Math.trunc(x-86)>310,bottom:Math.trunc(y-79)>225};}
+function approach(v,t,d){return v<t?Math.min(v+d,t):Math.max(v-d,t);}
+// Zoom is not an original feature. Crop the original camera's view, retaining
+// a stable crop until the ball approaches the edge. Start scrolling earlier
+// than v8, but keep a 144-pixel dead zone for a four-tile bounce corridor.
+function zoomAxis(pos,ball,span,max,reset,base,baseSpan){if(span>=baseSpan)return clamp(base-(span-baseSpan)/2,0,max);const margin=Math.max(0,Math.min(span*.32,(span-144)/2));if(reset)pos=clamp(ball-span/2,0,max);return clamp(clamp(pos,ball-span+margin,ball-margin),0,max);}
+function updateCamera(dt){const x=core.get_x(),y=core.get_y(),q=quadrant(x,y),tx=q.right?792-baseViewW:0,ty=q.bottom?600-baseViewH:0;
+ if(resetCamera){cameraBaseX=tx;cameraBaseY=ty;}else if(mode==='game'&&core.get_status()!==1){cameraBaseX=approach(cameraBaseX,tx,dt*120);cameraBaseY=approach(cameraBaseY,ty,dt*120);}
+ if(resetCamera||cameraResize||mode==='game'&&core.get_status()!==1){cameraX=zoomAxis(cameraX,x,viewW,792-viewW,resetCamera||cameraResize,cameraBaseX,baseViewW);cameraY=zoomAxis(cameraY,y,viewH,600-viewH,resetCamera||cameraResize,cameraBaseY,baseViewH);}
+ resetCamera=false;cameraResize=false;
+}
+function renderGame(){let room=core.get_room(),b=core.get_background();if(room!==lastRoom||b!==lastBg){mapCache=[];lastRoom=room;lastBg=b;}for(let i=0;i<480;i++){let t=core.get_map(i);if(t!==mapCache[i]){paintTile(i,t,b);mapCache[i]=t;}}
+const cx=Math.round(cameraX),cy=Math.round(cameraY);ctx.save();ctx.beginPath();ctx.rect(0,0,viewW,viewH);ctx.clip();ctx.drawImage(scene,cx,cy,viewW,viewH,0,0,viewW,viewH);ctx.save();ctx.translate(-cx,-cy);
+for(let i=0;i<core.enemy_count();i++){let t=core.enemy_tile(i);if(t>=0)crop(ctx,atlas,t,0,0,core.enemy_width(i),30,core.enemy_x(i)-16.5,core.enemy_y(i)-15);}
+for(let i=0;i<160;i++){let t=core.particle_tile(i);if(t>=0)crop(ctx,range(t,35,41)?atlas:raw,t,core.particle_sx(i),core.particle_sy(i),core.particle_w(i),core.particle_h(i),core.particle_x(i),core.particle_y(i));}
+const bt=core.get_ball_tile();if(bt>=0)crop(ctx,atlas,bt,0,0,20,20,core.get_x()-10,core.get_y()-9);
+if(core.get_status()===2){let t=clamp(130-core.get_delay()*(1000/15),0,130);for(let i=0;i<8;i++){let a=i*.8+t*.04;tile(ctx,87+Math.floor(t*.2)%8,core.get_win_x()-20-Math.sin(a)*t,core.get_win_y()-18+Math.cos(a)*t,stars);}}
+ctx.restore();if(room<=3)hud();
+// Original atlas rectangle (407120). Keep the prompt in the viewport even
+// when the ball is near the edge; it scales with the world and HUD.
+if(mode==='game'&&core.get_waiting()){
+ let bob=3-12*Math.abs((titleAge*(1000/15)*.5/12)%1-.5);let px=clamp(Math.round(core.get_x()-cx-73),0,viewW-162),py=clamp(Math.round(core.get_y()-cy-39+bob),0,viewH-28);
+ ctx.drawImage(atlas,165,240,162,28,px,py,162,28);
+}
+ctx.restore();
+}
+function pauseMenu(){let dead=mode==='death',rows=dead?6:7,x=Math.round((logicalW-231)/2),y=Math.round((logicalH-rows*30)/2);panel(x,y,7,rows);let j=0,xx=x+20,yy=y+16;if(!dead)row('continue game',xx,yy+20*j++,0);row('restart level',xx,yy+20*j++,1);row('leave level',xx,yy+20*j++,2);row('gamespeed',xx,yy+20*j++,3,0,'('+settings.speed+')',xx+105);row('scale',xx,yy+20*j++,4,0,'('+settings.scale+'%)',xx+105);row('music',xx,yy+20*j++,5,0,settings.music?'on':'off',xx+65);row('sound',xx,yy+20*j++,6,0,settings.sound?'on':'off',xx+60);row('back to main menu',xx,yy+20*j++,7);}
+function resizeViewport(){const fs=document.fullscreenElement===stage,rect=stage.getBoundingClientRect();const baseW=fs?Math.max(640,Math.round(480*rect.width/Math.max(1,rect.height))):640,z=settings.scale/100;
+ const oldW=logicalW,oldH=logicalH,oldBase=baseViewW;displayBaseW=baseW;baseViewW=Math.min(792,baseW);baseViewH=480;logicalW=Math.round(baseW/z);logicalH=Math.round(480/z);viewW=Math.min(792,logicalW);viewH=Math.min(600,logicalH);worldMargin=Math.floor((logicalW-viewW)/2);worldMarginY=Math.floor((logicalH-viewH)/2);
+ if(oldW!==logicalW||oldH!==logicalH)cameraResize=true;if(oldBase!==baseViewW){cameraBaseX=oldBase<792?cameraBaseX*(792-baseViewW)/(792-oldBase):(core&&quadrant(core.get_x(),core.get_y()).right?792-baseViewW:0);}
+ // Uniform scaling: fit the logical viewport to the screen, never stretch it.
+ if(fs){const f=Math.min(rect.width/logicalW,rect.height/logicalH);cvs.style.width=(logicalW*f)+'px';cvs.style.height=(logicalH*f)+'px';cvs.style.maxWidth='100%';}else{cvs.style.width='';cvs.style.height='';cvs.style.maxWidth='';}if(core&&(resetCamera||cameraResize))updateCamera(0);
+}
+function render(){if(!core)return;hitRows=[];const menu=mode!=='game',bw=menu?displayBaseW:logicalW,bh=menu?480:logicalH;if(cvs.width!==bw||cvs.height!==bh){cvs.width=bw;cvs.height=bh;}ctx.imageSmoothingEnabled=false;ctx.setTransform(bw/logicalW,0,0,bh/logicalH,0,0);ctx.fillStyle='#000';ctx.fillRect(0,0,logicalW,logicalH);ctx.save();
+ if(['main','instructions','quit'].includes(mode)){
+  const footer=mainBackground();
+  if(mode==='instructions'){
+   const f=Math.min(1,logicalW/640,(logicalH-footer)/420);hitOffset=Math.floor((logicalW-640*f)/2);hitOffsetY=Math.floor((logicalH-footer-420*f)/2);ctx.translate(hitOffset,hitOffsetY);ctx.scale(f,f);instructions();hitRows=[{index:0,x:0,y:0,w:logicalW,h:logicalH}];
+  }else if(mode==='main'){
+   responsiveMainMenu(footer);
+  }else{const f=Math.min(1,(logicalW-24)/297,(logicalH-footer-24)/120),w=Math.round(297*f),h=Math.round(120*f),x=Math.round((logicalW-w)/2),y=Math.round((logicalH-footer-h)/2);hitOffset=hitOffsetY=0;ctx.save();ctx.translate(x,y);ctx.scale(w/297,h/120);panel(0,0,9,4);label('game closed',55,30);row('start game',55,70,0);ctx.restore();mapHitRows(x,y,w/297,h/120);}
+ }else{hitOffset=worldMargin;hitOffsetY=worldMarginY;ctx.save();ctx.translate(worldMargin,worldMarginY);renderGame();ctx.restore();if(mode==='pause'||mode==='death'){hitOffset=hitOffsetY=0;pauseMenu();}}
+ ctx.restore();cvs.dataset.mode=mode;stage.dataset.mode=mode;cvs.setAttribute('aria-label','Frozen Fruits '+mode+(mode==='game'?'; room '+core.get_room()+', stars '+core.get_stars()+(core.get_waiting()?'; push Space or Shift to start':''):''));}
+// Original 403011-403037: rand()%100, 0..42 COOLFRAU, 43..85 COOLMANN, 86..99 TSCHIRP.
+function completionSound(){const n=Math.floor(Math.random()*100);return n<=42?'coolfrau.wav':n<=85?'coolmann.wav':'tschirp.wav';}
+function consume(){let ev=core.get_events();if(ev&1)playSound('colorswitch.wav',.5);if(ev&256)playSound('explosionflyer.wav',.85);if(ev&512)playSound('flushsound.wav',.7);if(ev&4)playSound('explosionfeind.wav',.6);if(ev&8)playSound('explosionbig.wav',.85);if(ev&16)playSound(completionSound(),.7);if(ev&64)playSound('woosh.wav',.48);if(ev&128)playSound('bouncesound.wav',.18);if(ev&32){mapCache=[];resetCamera=true;}if(core.get_saveflag())save();if(core.get_death_ready()&&mode==='game')setMode('death',1);}
+// Original 405f1d/40676d: displayed speed = 2*(55-delayMs).
+// Original 407e23: movement uses elapsedMs/delayMs. 15 ms is speed 80.
+// Keep fixed WASM ticks, and adjust elapsed simulation time, not physics.
+function speedFactor(){return 30/(110-settings.speed);}
+function frame(t){let dt=Math.max(0,Math.min(.1,(t-last)/1000));last=t;titleAge+=dt;if(mode==='game'){accum+=dt*speedFactor();while(accum>=1/120&&mode==='game'){core.tick(keys|touch,1/120);consume();accum-=1/120;}}else accum=0;updateCamera(dt);render();requestAnimationFrame(frame);}
+function clearTouches(){touchPointers.clear();touch=0;}
+function setMode(m,s=0){mode=m;selection=s;keys=m==='game'&&heldThrust.size?4:0;clearTouches();cvs.focus({preventScroll:true});render();}
+function launch(){mapCache=[];resetCamera=true;updateCamera(0);setMode('game');}
+function begin(){new Uint8Array(core.memory.buffer,core.save_buffer(),35).set(progress);core.new_game();persistProgress();launch();}
+function pause(){if(mode==='game'&&core.get_status()===0)setMode('pause');else if(mode==='pause')setMode('game');}
+function changeSpeed(d){const n=clamp(settings.speed+d*2,0,100);if(n!==settings.speed)playSound('bleep10.wav',.35);settings.speed=n;updateSettings();render();}
+function changeScale(d){const n=clamp(settings.scale+d*10,50,200);if(n!==settings.scale)playSound('bleep10.wav',.35);settings.scale=n;updateSettings();resizeViewport();updateCamera(0);render();}
+// Original menu sound handlers 40644b/406512, 406ff3/407014: BLEEP10 action, BLEEP1 navigation.
+function activate(i=selection){unlockAudio();if(!(range(i,3,4)&&['main','pause','death'].includes(mode)))playSound('bleep10.wav',.35);if(mode==='main'){if(i===0)begin();else if(i===1)exportSave();else if(i===2)$('save-import').click();else if(i===3)changeSpeed(1);else if(i===4)changeScale(1);else if(i===5)toggleMusic();else if(i===6){settings.sound=!settings.sound;updateSettings();}else if(i===7)setMode('instructions');else if(i===8){setMode('quit');if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});stopMIDI();}return;}
+if(mode==='instructions'||mode==='quit'){setMode('main');tryMusic();return;}
+if(mode==='pause'||mode==='death'){if(i===0&&mode==='pause')setMode('game');else if(i===1){core.restart();launch();}else if(i===2){core.leave_room();launch();}else if(i===3)changeSpeed(1);else if(i===4)changeScale(1);else if(i===5)toggleMusic();else if(i===6){settings.sound=!settings.sound;updateSettings();}else if(i===7){save();setMode('main');}}
+}
+function moveSelection(d){const low=mode==='death'?1:0,hi=mode==='main'?8:mode==='pause'||mode==='death'?7:0;selection=low+(selection-low+d+hi-low+1)%(hi-low+1);playSound('bleep1.wav',.3);}
+async function fullscreen(){try{if(document.fullscreenElement){await document.exitFullscreen();}else if(stage.requestFullscreen){await stage.requestFullscreen();}else throw Error('This browser does not support element fullscreen.');}catch(e){$('display-status').textContent='Fullscreen unavailable: '+e.message;}cvs.focus({preventScroll:true});}
+$('fullscreen').onclick=()=>{unlockAudio();fullscreen();};document.addEventListener('fullscreenchange',()=>{$('fullscreen').textContent=document.fullscreenElement?'Exit fullscreen':'Fullscreen';resizeViewport();cvs.focus({preventScroll:true});render();});addEventListener('resize',()=>{resizeViewport();render();});
+$('practice').onchange=e=>{let i=+e.target.value;if(i&&core){unlockAudio();core.practice_room(i);launch();}e.target.value='';};for(let i=1;i<=35;i++){let o=document.createElement('option');o.value=i;o.textContent='Room '+i;$('practice').append(o);}
+// A quick tap can occur between fixed simulation ticks. Forward thrust
+// edges with zero elapsed time so the original start handshake is reliable.
+function syncStartInput(){if(core&&mode==='game'&&core.get_waiting())core.tick(keys|touch,0);}
+const kmap={ArrowLeft:1,ArrowRight:2,Numpad4:1,Numpad6:2,KeyA:1,KeyD:2,Space:4,ShiftLeft:4,ShiftRight:4};
+addEventListener('keydown',e=>{if(!core||e.target instanceof HTMLSelectElement||e.target instanceof HTMLInputElement)return;if(['Space','ShiftLeft','ShiftRight'].includes(e.code))heldThrust.add(e.code);unlockAudio();if(e.code==='KeyF'&&!e.repeat){e.preventDefault();fullscreen();return;}
+if(e.code==='KeyP'&&(mode==='game'||mode==='pause')){e.preventDefault();if(!e.repeat)pause();return;}
+if(mode==='game'){if(e.code in kmap){e.preventDefault();keys|=kmap[e.code];if(kmap[e.code]===4&&!e.repeat)syncStartInput();}else if((e.code==='Escape'||e.code==='Enter')&&!e.repeat){e.preventDefault();pause();}return;}
+if(e.code==='ArrowUp'||e.code==='Numpad8'){e.preventDefault();moveSelection(-1);}else if(e.code==='ArrowDown'||e.code==='Numpad2'){e.preventDefault();moveSelection(1);}else if(e.code==='ArrowLeft'||e.code==='ArrowRight'){e.preventDefault();if(['main','pause','death'].includes(mode)){let d=e.code==='ArrowRight'?1:-1;if(selection===3)changeSpeed(d);else if(selection===4)changeScale(d);else if(range(selection,5,6))activate();}}else if((e.code==='Space'||e.code==='Enter')&&!e.repeat){if(e.target instanceof HTMLButtonElement)return;e.preventDefault();activate();}else if(e.code==='Escape'&&!e.repeat){if(mode==='pause')setMode('game');else if(mode==='instructions'||mode==='quit')setMode('main');}else if((e.code==='Delete'||e.code==='Backspace')&&mode==='main'&&selection===0){e.preventDefault();if(confirm('Reset current progress? Export a save game first if needed.')){progress=normalized(null);new Uint8Array(core.memory.buffer,core.save_buffer(),35).set(progress);persistProgress();render();}}});
+addEventListener('keyup',e=>{heldThrust.delete(e.code);if(e.code in kmap){if(kmap[e.code]===4&&heldThrust.size)keys|=4;else keys&=~kmap[e.code];if(kmap[e.code]===4)syncStartInput();}});addEventListener('blur',()=>{heldThrust.clear();keys=0;clearTouches();syncStartInput();});document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='game'&&core?.get_status()===0)pause();});document.addEventListener('pointerdown',unlockAudio,{capture:true});
+function canvasPoint(e){const r=cvs.getBoundingClientRect();return {x:(e.clientX-r.left)*logicalW/r.width,y:(e.clientY-r.top)*logicalH/r.height};}
+function canvasHit(p){return hitRows.find(h=>p.x>=h.x&&p.x<=h.x+h.w&&p.y>=h.y&&p.y<=h.y+h.h);}
+const isTouch=e=>e.pointerType==='touch'||e.pointerType==='pen';
+// Outer quarters run all the way from top to bottom. In the center half,
+// the top 15% pauses; everything else is the existing Space/Shift action.
+function touchZone(p){const x=p.x/logicalW,y=p.y/logicalH;if(x<.25)return 1;if(x>=.75)return 2;return y<.15?8:4;}
+function updateTouchMask(){let next=0;for(const bit of touchPointers.values())next|=bit;if(next!==touch){touch=next;syncStartInput();}}
+function endTouch(e){if(touchPointers.delete(e.pointerId))updateTouchMask();}
+function menuTap(h,p,touchInput){selection=h.index;if('split' in h){
+ // The entire left/right part of a setting row is tappable, not just its
+ // tiny +/- glyphs. Mouse clicks on the label keep their previous behavior.
+ const d=touchInput?(p.x<h.split?-1:1):(p.x>=h.minusX-3&&p.x<h.split?-1:1);
+ if(h.index===3)changeSpeed(d);else changeScale(d);
+ }else activate(h.index);}
+cvs.addEventListener('pointermove',e=>{const p=canvasPoint(e);if(mode==='game'){if(touchPointers.has(e.pointerId)){e.preventDefault();const zone=touchZone(p);touchPointers.set(e.pointerId,zone===8?0:zone);updateTouchMask();}return;}if(isTouch(e))return;const h=canvasHit(p);if(h&&selection!==h.index)selection=h.index;cvs.style.cursor=h?'pointer':'default';});
+cvs.addEventListener('pointerdown',e=>{if(!core)return;const p=canvasPoint(e),finger=isTouch(e);if(mode==='game'){
+ if(finger){e.preventDefault();const zone=touchZone(p);if(zone===8){pause();return;}try{cvs.setPointerCapture(e.pointerId);}catch{}touchPointers.set(e.pointerId,zone);updateTouchMask();}
+ }else{const h=canvasHit(p);if(h){e.preventDefault();menuTap(h,p,finger);}}
+ cvs.focus({preventScroll:true});});
+for(const name of ['pointerup','pointercancel','lostpointercapture'])cvs.addEventListener(name,endTouch);
+// Pause on visibility loss even if a touch is held; never leave stuck inputs.
+addEventListener('pagehide',clearTouches);
+$('touch-fullscreen').onclick=fullscreen;
+try{let [w,a,r,s,b,k]=await Promise.all([assets.get('game.wasm').then(b=>WebAssembly.instantiate(b,{})),img('tilemap-alpha.png'),img('tilemap.png'),img('stars.png'),img('background.png'),img('skull.png'),assets.get('levels.bin'),Promise.all(assets.config.effects.map(n=>assets.get(n)))]);core=w.instance.exports;atlas=a;raw=r;stars=s;bg=b;skull=k;new Uint8Array(core.memory.buffer,core.level_buffer(),39*481).set(bytes('levels.bin'));new Uint8Array(core.memory.buffer,core.save_buffer(),35).set(progress);core.new_game();updateSettings();persistProgress();resizeViewport();$('loading').hidden=true;cvs.focus();notice(assets.config.siteBank?'Click or press a key to enable audio.':'Load Windows soundfont (gm.dls) to enable MIDI music.');window.__frozenCore=core;window.__frozenUI={get mode(){return mode;},get selection(){return selection;},get touchMask(){return touch;},get speed(){return settings.speed;},get speedFactor(){return speedFactor();},get track(){return music?.track??2;},get audio(){return music;},get progress(){return [...progress];},get backend(){return music?.ready?'slopgs':'none';},get audioStats(){return music?.stats??null;},get bankLoading(){return bankLoading;},get soundHistory(){return soundHistory;},get viewport(){return {logicalW,logicalH,viewW,viewH,worldMargin,worldMarginY,scale:settings.scale};},get camera(){return {x:cameraX,y:cameraY,baseX:cameraBaseX,baseY:cameraBaseY};},get hitRows(){return hitRows.map(r=>({...r}));},get storageOK(){return storageOK;},get autoplayMessage(){return $('display-status').textContent;}};window.__frozenReady=true;render();requestAnimationFrame(frame);}catch(e){$('loading').textContent='Unable to load native WASM: '+e.message;console.error(e);}
+})();

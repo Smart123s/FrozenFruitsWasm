@@ -1,0 +1,12 @@
+{
+  "installer": {
+    "url": "https://www.blueskied.com/Fruits_setup_1.4.1.exe",
+    "sha256": "9fe5bfdf6ffa26279b99eabf694dfe0d95f680d07c89a99412743695b66274bd",
+    "cache_path": ".cache/Fruits_setup.exe"
+  },
+  "soundfont": {
+    "url": "https://museo.hardlimit.com/biblioteca/descarga_archivo.php?id=228&publicacion=Nmero58&ruta=/Tomb/DIRECTX&archivo=GM16.DLS",
+    "sha256": "77fadc874742e5061fc52349dae2ade30d6cfc42a99e0d1982b1833787f7972d",
+    "cache_path": ".cache/windows/gm.dls"
+  }
+}

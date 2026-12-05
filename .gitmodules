@@ -1,0 +1,3 @@
+[submodule "slopgs"]
+	path = slopgs
+	url = https://github.com/sloptainment/slopgs.git

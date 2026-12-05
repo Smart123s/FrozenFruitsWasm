@@ -1,0 +1,15 @@
+/.cache/
+/dist/
+__pycache__/
+*.py[cod]
+*.part
+*.exe
+*.dls
+*.flac
+*.m4a
+*.ogg
+*.wav
+*.mid
+*.wasm
+# Runtime assets are generated, never part of parent source.
+/assets/
