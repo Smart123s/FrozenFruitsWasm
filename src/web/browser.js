@@ -200,9 +200,9 @@ addEventListener('keyup',e=>{heldThrust.delete(e.code);if(e.code in kmap){if(kma
 function canvasPoint(e){const r=cvs.getBoundingClientRect();return {x:(e.clientX-r.left)*logicalW/r.width,y:(e.clientY-r.top)*logicalH/r.height};}
 function canvasHit(p){return hitRows.find(h=>p.x>=h.x&&p.x<=h.x+h.w&&p.y>=h.y&&p.y<=h.y+h.h);}
 const isTouch=e=>e.pointerType==='touch'||e.pointerType==='pen';
-// Outer quarters run all the way from top to bottom. In the center half,
-// the top 15% pauses; everything else is the existing Space/Shift action.
-function touchZone(p){const x=p.x/logicalW,y=p.y/logicalH;if(x<.25)return 1;if(x>=.75)return 2;return y<.15?8:4;}
+// Outer strips (up to 18% of width, capped at 120 CSS px) run full-height for
+// steering. In the middle, the top 15% pauses; everything else thrusts/starts.
+function touchZone(e){const r=cvs.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,edge=Math.min(r.width*.18,120);if(x<edge)return 1;if(x>=r.width-edge)return 2;return y<r.height*.15?8:4;}
 function updateTouchMask(){let next=0;for(const bit of touchPointers.values())next|=bit;if(next!==touch){touch=next;syncStartInput();}}
 function endTouch(e){if(touchPointers.delete(e.pointerId))updateTouchMask();}
 function menuTap(h,p,touchInput){selection=h.index;if('split' in h){
@@ -211,10 +211,10 @@ function menuTap(h,p,touchInput){selection=h.index;if('split' in h){
  const d=touchInput?(p.x<h.split?-1:1):(p.x>=h.minusX-3&&p.x<h.split?-1:1);
  if(h.index===3)changeSpeed(d);else changeScale(d);
  }else activate(h.index);}
-cvs.addEventListener('pointermove',e=>{const p=canvasPoint(e);if(mode==='game'){if(touchPointers.has(e.pointerId)){e.preventDefault();const zone=touchZone(p);touchPointers.set(e.pointerId,zone===8?0:zone);updateTouchMask();}return;}if(isTouch(e))return;const h=canvasHit(p);if(h&&selection!==h.index)selection=h.index;cvs.style.cursor=h?'pointer':'default';});
-cvs.addEventListener('pointerdown',e=>{if(!core)return;const p=canvasPoint(e),finger=isTouch(e);if(mode==='game'){
- if(finger){e.preventDefault();const zone=touchZone(p);if(zone===8){pause();return;}try{cvs.setPointerCapture(e.pointerId);}catch{}touchPointers.set(e.pointerId,zone);updateTouchMask();}
- }else{const h=canvasHit(p);if(h){e.preventDefault();menuTap(h,p,finger);}}
+cvs.addEventListener('pointermove',e=>{if(mode==='game'){if(touchPointers.has(e.pointerId)){e.preventDefault();const zone=touchZone(e);touchPointers.set(e.pointerId,zone===8?0:zone);updateTouchMask();}return;}if(isTouch(e))return;const p=canvasPoint(e),h=canvasHit(p);if(h&&selection!==h.index)selection=h.index;cvs.style.cursor=h?'pointer':'default';});
+cvs.addEventListener('pointerdown',e=>{if(!core)return;const finger=isTouch(e);if(mode==='game'){
+ if(finger){e.preventDefault();const zone=touchZone(e);if(zone===8){pause();return;}try{cvs.setPointerCapture(e.pointerId);}catch{}touchPointers.set(e.pointerId,zone);updateTouchMask();}
+ }else{const p=canvasPoint(e),h=canvasHit(p);if(h){e.preventDefault();menuTap(h,p,finger);}}
  cvs.focus({preventScroll:true});});
 for(const name of ['pointerup','pointercancel','lostpointercapture'])cvs.addEventListener(name,endTouch);
 // Pause on visibility loss even if a touch is held; never leave stuck inputs.
