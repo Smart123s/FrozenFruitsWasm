@@ -10,8 +10,8 @@ const assets=window.FrozenAssets, bytes=assets.bytes, img=assets.image;
 const clamp=(v,l,h)=>Math.max(l,Math.min(h,v)), range=(v,a,b)=>v>=a&&v<=b;
 let logicalW=640,logicalH=480,displayBaseW=640,stageW=640,stageH=480,viewW=640,viewH=480,worldMargin=0,worldMarginY=0,hitOffset=0,hitOffsetY=0;
 const heldThrust=new Set(), touchPointers=new Map();
-let core,atlas,bg,skull, mode='main', selection=0, keys=0,touch=0, last=performance.now(),accum=0, mapCache=[], lastBg=-1,lastRoom=-1,cameraX=0,cameraY=0, resetCamera=true, cameraBaseX=0,cameraBaseY=0,baseViewW=640,baseViewH=480, cameraResize=false, hitRows=[], titleAge=0, settings={speed:80,scale:100,music:100,sound:100};
-const saveKey='frozen-fruits-wasm-progress-v4', settingKey='frozen-fruits-wasm-settings-v2';
+let core,atlas,bg,skull, activeGame=1,atlases={},levelBanks={}, mode='main', selection=0, keys=0,touch=0, last=performance.now(),accum=0, mapCache=[], lastBg=-1,lastRoom=-1,cameraX=0,cameraY=0, resetCamera=true, cameraBaseX=0,cameraBaseY=0,baseViewW=640,baseViewH=480, cameraResize=false, hitRows=[], titleAge=0, settings={speed:80,scale:100,music:100,sound:100};
+const saveKeys={1:'frozen-fruits-wasm-progress-v4',2:'frozen-fruits-2-wasm-progress-v1'}, settingKey='frozen-fruits-wasm-settings-v2';
 let storageOK=true;
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true;}catch{storageOK=false;return false;}};
 const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d;}catch{return d;}};
@@ -19,11 +19,17 @@ const normalized=a=>Array.from({length:35},(_,i)=>a?.[i]?1:0);
 const tally=a=>a.reduce((n,v)=>n+v,0);
 const legacy=read('frozen-fruits-wasm-slots-v2',[]), legacyActive=read('frozen-fruits-wasm-active-slot-v3',-1);
 const best=a=>a.map(normalized).sort((a,b)=>tally(b)-tally(a))[0]||normalized(null);
-let progress=normalized(read(saveKey,legacy?.[legacyActive]||best(Array.isArray(legacy)?legacy:[])||read('frozen-fruits-wasm-save-v1',null)));
-if(read(saveKey,null)===null&&!tally(progress))progress=normalized(read('frozen-fruits-wasm-save-v1',progress));
+function loadGameProgress(g){
+ if(g===2)return normalized(read(saveKeys[2],null));
+ let p=normalized(read(saveKeys[1],legacy?.[legacyActive]||best(Array.isArray(legacy)?legacy:[])||read('frozen-fruits-wasm-save-v1',null)));
+ if(read(saveKeys[1],null)===null&&!tally(p))p=normalized(read('frozen-fruits-wasm-save-v1',p));
+ return p;
+}
+let progressByGame={1:loadGameProgress(1),2:loadGameProgress(2)};
+let progress=progressByGame[1];
 const volumeLevel=v=>typeof v==='boolean'?(v?100:0):v!==null&&v!==''&&Number.isFinite(Number(v))?clamp(Math.round(Number(v)/10)*10,0,100):100;
 settings={...settings,...read(settingKey,{})};settings.speed=clamp(Number.isFinite(Number(settings.speed))?Math.round(Number(settings.speed)/2)*2:80,0,100);settings.scale=clamp(Math.round((Number(settings.scale)||100)/10)*10,50,200);settings.music=volumeLevel(settings.music);settings.sound=volumeLevel(settings.sound);delete settings.stretch;
-function persistProgress(){store(saveKey,progress);}
+function persistProgress(){progressByGame[activeGame]=progress;store(saveKeys[activeGame],progress);}
 function save(){if(!core||core.get_practice())return;progress=[...new Uint8Array(core.memory.buffer,core.save_buffer(),35)];persistProgress();}
 // Keep the original file format, using only the first of its five records.
 function encodeSave(){return Uint8Array.from({length:175},(_,i)=>i<35&&progress[i]?0:1);}
@@ -103,7 +109,7 @@ function presentSharp(src,sx,sy,sw,sh,dx,dy,dw,dh){
  screen.imageSmoothingEnabled=true;screen.imageSmoothingQuality='high';screen.drawImage(tex,tx,ty,tw,th,dx,dy,dw,dh);screen.restore();
 }
 function drawPanelUI(w,h,dx,dy,dw,dh,draw){screen.save();screen.setTransform(dw/w,0,0,dh/h,dx,dy);try{layer(uiLayer,w,h,draw);}finally{screen.restore();}presentSharp(uiLayer,0,0,w,h,dx,dy,dw,dh);}
-function prepareMenuArt(){if(menuArtReady)return;layer(menuFooter,660,60,()=>{for(let x=0;x<20;x++){tile(ctx,154+x,x*33,0);tile(ctx,174+x,x*33,30);}});layer(menuLogo,296,53,()=>{ctx.drawImage(atlas,0,270,296,53,0,0,296,53);});layer(v14Layer,40,14,()=>{label('v1.4',0,0);});menuArtReady=true;}
+function prepareMenuArt(){if(menuArtReady)return;layer(menuFooter,660,60,()=>{for(let x=0;x<20;x++){tile(ctx,154+x,x*33,0);tile(ctx,174+x,x*33,30);}});layer(menuLogo,296,53,()=>{ctx.drawImage(atlas,0,270,296,53,0,0,296,53);});layer(v14Layer,40,14,()=>{label(activeGame===2?'v2.0':'v1.4',0,0);});menuArtReady=true;}
 // Atlas tile 137 is uniformly RGB(8,16,90). Fill instead of tiling it.
 function mainBackground(sx,sy){prepareMenuArt();screen.fillStyle='#08105a';screen.fillRect(0,0,cvs.width,cvs.height);const h=Math.min(60,Math.floor(logicalH*.17)),fy=Math.round((logicalH-h)*sy);presentSharp(menuFooter,0,0,640,60,0,fy,cvs.width,cvs.height-fy);return h;}
 function mainMenu(){panel(0,0,7,7);
@@ -119,7 +125,7 @@ function responsiveMainMenu(footer,sx,sy){
  const x=Math.round(clamp((logicalW-group)/2+26.5*fit,12,logicalW-group-12)),y=Math.round(clamp(logicalH*225/480-ph/2,header,bottom-ph));
  hitOffset=hitOffsetY=0;drawPanelUI(231,210,x*sx,y*sy,pw*sx,ph*sy,mainMenu);
  mapHitRows(x,y,pw/231,ph/210);
- layer(menuCredits,165,150,()=>{ctx.drawImage(skull,0,0);const offset=150-((30+titleAge*(1000/15)*.5)%450);for(const [str,tx,ty] of [['blueskied.com',394,130],['productions',414,147],['presents',430,170],['frozen fruits',398,210],['written by',415,250],['karl hofer',420,270],['in 2000-2007',415,290],['visit',408,365],['website',408,381],['for more',408,397],['free games',408,413]]){let sy=Math.round(ty+offset);if(sy>153&&sy<288)label(str,tx-396,sy-150);}});
+ layer(menuCredits,165,150,()=>{ctx.drawImage(skull,0,0);const offset=150-((30+titleAge*(1000/15)*.5)%450);for(const [str,tx,ty] of [['blueskied.com',394,130],['productions',414,147],['presents',430,170],[activeGame===2?'frozen fruits 2':'frozen fruits',398,210],['written by',415,250],['karl hofer',420,270],[activeGame===2?'in 2001-2007':'in 2000-2007',415,290],['visit',408,365],['website',408,381],['for more',408,397],['free games',408,413]]){let sy=Math.round(ty+offset);if(sy>153&&sy<288)label(str,tx-396,sy-150);}});
  presentSharp(menuCredits,0,0,165,150,(x+pw+gap)*sx,(y+Math.round((ph-ch)/2))*sy,cw*sx,ch*sy);
  const lf=Math.min(1,(logicalW-30)/296,header/110),lw=Math.round(296*lf),lh=Math.round(53*lf),phase=1-Math.abs((titleAge/4.575+100/305)%2-1);
  const lx=Math.round(15+Math.max(0,logicalW-lw-39)*phase),ly=Math.round((30+27*Math.cos(titleAge*2.7))*lf);presentSharp(menuLogo,0,0,296,53,lx*sx,ly*sy,lw*sx,lh*sy);
@@ -175,7 +181,7 @@ function render(){if(!core)return;syncPractice();hitRows=[];const dpr=window.dev
    responsiveMainMenu(footer,sx,sy);
   }else{const f=Math.min(1,(logicalW-24)/297,(logicalH-footer-24)/120),w=Math.round(297*f),h=Math.round(120*f),x=Math.round((logicalW-w)/2),y=Math.round((logicalH-footer-h)/2);hitOffset=hitOffsetY=0;drawPanelUI(297,120,x*sx,y*sy,w*sx,h*sy,()=>{panel(0,0,9,4);label('game closed',55,30);row('start game',55,70,0);});mapHitRows(x,y,w/297,h/120);}
  }else{hitOffset=worldMargin;hitOffsetY=worldMarginY;layer(frameLayer,logicalW,logicalH,()=>{ctx.fillStyle='#000';ctx.fillRect(0,0,logicalW,logicalH);ctx.save();ctx.translate(worldMargin,worldMarginY);renderGame();ctx.restore();});presentSharp(frameLayer,0,0,logicalW,logicalH,0,0,bw,bh);if(mode==='pause'||mode==='death'){hitOffset=hitOffsetY=0;drawPanelUI(logicalW,logicalH,0,0,bw,bh,pauseMenu);}}
- cvs.dataset.mode=mode;stage.dataset.mode=mode;cvs.setAttribute('aria-label','Frozen Fruits '+mode+(mode==='game'?'; room '+core.get_room()+', stars '+core.get_stars()+(core.get_waiting()?'; push Space or Shift to start':''):''));}
+ cvs.dataset.mode=mode;stage.dataset.mode=mode;cvs.setAttribute('aria-label',(activeGame===2?'Frozen Fruits 2 ':'Frozen Fruits ')+mode+(mode==='game'?'; room '+core.get_room()+', stars '+core.get_stars()+(core.get_waiting()?'; push Space or Shift to start':''):''));}
 // Original 403011-403037: rand()%100, 0..42 COOLFRAU, 43..85 COOLMANN, 86..99 TSCHIRP.
 function completionSound(){const n=Math.floor(Math.random()*100);return n<=42?'coolfrau.wav':n<=85?'coolmann.wav':'tschirp.wav';}
 function consume(){let ev=core.get_events();if(ev&1)playSound('colorswitch.wav',10**(-15/20));if(ev&256)playSound('explosionflyer.wav');if(ev&512)playSound('flushsound.wav');if(ev&4)playSound('explosionfeind.wav');if(ev&8)playSound('explosionbig.wav');if(ev&16)playSound(completionSound());if(ev&64)playSound('woosh.wav');if(ev&128)playSound('bouncesound.wav',10**(-10/20));if(ev&32){mapCache=[];resetCamera=true;}if(core.get_saveflag())save();if(core.get_death_ready()&&mode==='game')setMode('death',1);}
@@ -201,6 +207,19 @@ if(mode==='pause'||mode==='death'){if(i===0&&mode==='pause')setMode('game');else
 function moveSelection(d){const low=mode==='death'?1:0,hi=mode==='main'?8:mode==='pause'||mode==='death'?7:0;selection=low+(selection-low+d+hi-low+1)%(hi-low+1);playSound('bleep1.wav');}
 async function fullscreen(){try{if(document.fullscreenElement){await document.exitFullscreen();}else if(stage.requestFullscreen){await stage.requestFullscreen();}else throw Error('This browser does not support element fullscreen.');}catch(e){console.warn('Fullscreen unavailable:',e.message);}cvs.focus({preventScroll:true});}
 $('fullscreen').onclick=()=>{unlockAudio();fullscreen();};document.addEventListener('fullscreenchange',()=>{$('fullscreen').textContent=document.fullscreenElement?'Exit fullscreen':'Fullscreen';resizeViewport();cvs.focus({preventScroll:true});render();});addEventListener('resize',()=>{resizeViewport();render();});if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>{if(core){resizeViewport();render();}}).observe(stage);
+function switchGame(nextGame){
+ const g=Number(nextGame)===2?2:1;
+ if(!core||g===activeGame)return;
+ save();activeGame=g;atlas=atlases[g];progress=progressByGame[g];
+ menuArtReady=false;mapCache=[];resetCamera=true;
+ new Uint8Array(core.memory.buffer,core.level_buffer(),39*481).set(levelBanks[g]);
+ new Uint8Array(core.memory.buffer,core.save_buffer(),35).set(progress);
+ core.new_game();
+ document.title=(g===2?'Frozen Fruits 2':'Frozen Fruits')+' - Native WebAssembly';
+ if($('game-select').value!==String(g))$('game-select').value=String(g);
+ setMode('main');
+}
+$('game-select').onchange=e=>{unlockAudio();switchGame(e.target.value);tryMusic();};
 $('practice').onchange=e=>{const v=e.target.value;if(!core){syncPractice();return;}unlockAudio();if(v==='main'){save();setMode('main');tryMusic();}else if(v==='hub'){if(['main','instructions','quit'].includes(mode)){begin();tryMusic();}else{core.leave_room();launch();}}else{let i=+v;if(i){core.practice_room(i);launch();tryMusic();}else syncPractice();}};for(let i=1;i<=35;i++){let o=document.createElement('option');o.value=i;o.textContent='Room '+i;$('practice').append(o);}
 // A quick tap can occur between fixed simulation ticks. Forward thrust
 // edges with zero elapsed time so the original start handshake is reliable.
@@ -234,5 +253,5 @@ for(const name of ['pointerup','pointercancel','lostpointercapture'])cvs.addEven
 // Pause on visibility loss even if a touch is held; never leave stuck inputs.
 addEventListener('pagehide',clearTouches);
 $('touch-fullscreen').onclick=fullscreen;
-try{let [w,a,b,k]=await Promise.all([assets.get('game.wasm').then(b=>WebAssembly.instantiate(b,{})),img('tilemap.png'),img('background.png'),img('skull.png'),assets.get('levels.bin'),Promise.all(assets.config.effects.map(n=>assets.get(n)))]);core=w.instance.exports;atlas=a;bg=b;skull=k;new Uint8Array(core.memory.buffer,core.level_buffer(),39*481).set(bytes('levels.bin'));new Uint8Array(core.memory.buffer,core.save_buffer(),35).set(progress);core.new_game();updateSettings();persistProgress();resizeViewport();$('loading').hidden=true;cvs.focus();if(!assets.config.siteBank){$('sound-bank').hidden=false;}window.__frozenCore=core;window.__frozenUI={get mode(){return mode;},get selection(){return selection;},get touchMask(){return touch;},get speed(){return settings.speed;},get speedFactor(){return speedFactor();},get music(){return settings.music;},get sound(){return settings.sound;},get track(){return music?.track??2;},get audio(){return music;},get progress(){return [...progress];},get backend(){return music?.ready?'slopgs':'none';},get audioStats(){return music?.stats??null;},get bankLoading(){return bankLoading;},get soundHistory(){return soundHistory;},get viewport(){return {logicalW,logicalH,viewW,viewH,worldMargin,worldMarginY,scale:settings.scale};},get camera(){return {x:cameraX,y:cameraY,baseX:cameraBaseX,baseY:cameraBaseY};},get hitRows(){return hitRows.map(r=>({...r}));},get storageOK(){return storageOK;}};window.__frozenReady=true;render();requestAnimationFrame(frame);}catch(e){$('loading').textContent='Unable to load native WASM: '+e.message;console.error(e);}
+try{let [w,a,a2,b,k]=await Promise.all([assets.get('game.wasm').then(b=>WebAssembly.instantiate(b,{})),img('tilemap.png'),img('tilemap2.png'),img('background.png'),img('skull.png'),assets.get('levels.bin'),assets.get('levels2.bin'),Promise.all(assets.config.effects.map(n=>assets.get(n)))]);core=w.instance.exports;atlases={1:a,2:a2};levelBanks={1:bytes('levels.bin'),2:bytes('levels2.bin')};atlas=atlases[1];bg=b;skull=k;new Uint8Array(core.memory.buffer,core.level_buffer(),39*481).set(levelBanks[1]);new Uint8Array(core.memory.buffer,core.save_buffer(),35).set(progress);core.new_game();updateSettings();persistProgress();resizeViewport();$('loading').hidden=true;cvs.focus();if(!assets.config.siteBank){$('sound-bank').hidden=false;}window.__frozenCore=core;window.__frozenUI={get game(){return activeGame;},switchGame,get mode(){return mode;},get selection(){return selection;},get touchMask(){return touch;},get speed(){return settings.speed;},get speedFactor(){return speedFactor();},get music(){return settings.music;},get sound(){return settings.sound;},get track(){return music?.track??2;},get audio(){return music;},get progress(){return [...progress];},get backend(){return music?.ready?'slopgs':'none';},get audioStats(){return music?.stats??null;},get bankLoading(){return bankLoading;},get soundHistory(){return soundHistory;},get viewport(){return {logicalW,logicalH,viewW,viewH,worldMargin,worldMarginY,scale:settings.scale};},get camera(){return {x:cameraX,y:cameraY,baseX:cameraBaseX,baseY:cameraBaseY};},get hitRows(){return hitRows.map(r=>({...r}));},get storageOK(){return storageOK;}};window.__frozenReady=true;render();requestAnimationFrame(frame);}catch(e){$('loading').textContent='Unable to load native WASM: '+e.message;console.error(e);}
 })();

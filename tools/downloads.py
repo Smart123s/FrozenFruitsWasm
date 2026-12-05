@@ -10,7 +10,7 @@ MANIFEST = ROOT / 'downloads.json'
 DOWNLOADS = json.loads(MANIFEST.read_text(encoding='utf-8'))
 
 # Validate configuration before any network request or cache access.
-for name in ('installer', 'soundfont'):
+for name in ('installer', 'installer2', 'soundfont'):
     entry = DOWNLOADS[name]
     url = urlsplit(entry['url'])
     if url.scheme != 'https' or not url.netloc or url.username or url.password:

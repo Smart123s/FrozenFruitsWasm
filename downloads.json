@@ -4,6 +4,11 @@
     "sha256": "9fe5bfdf6ffa26279b99eabf694dfe0d95f680d07c89a99412743695b66274bd",
     "cache_path": ".cache/Fruits_setup.exe"
   },
+  "installer2": {
+    "url": "https://www.blueskied.com/Fruits2_setup.exe",
+    "sha256": "4b2d65a04c66e1c91a21f2bb47771109acc2f46305f3902a2c5f8fd5edff3e5a",
+    "cache_path": ".cache/Fruits2_setup.exe"
+  },
   "soundfont": {
     "url": "https://museo.hardlimit.com/biblioteca/descarga_archivo.php?id=228&publicacion=Nmero58&ruta=/Tomb/DIRECTX&archivo=GM16.DLS",
     "sha256": "77fadc874742e5061fc52349dae2ade30d6cfc42a99e0d1982b1833787f7972d",
