@@ -90,7 +90,7 @@ with sync_playwright() as p:
         # Sample the original panel background along the right margin, and the
         # selected highlight in the empty gap between "scale" and its value.
         info = page.evaluate(
-            """()=>{let c=document.querySelector('#game'),g=c.getContext('2d'),v=__frozenUI.viewport,r=__frozenUI.hitRows.find(r=>r.index===4),sx=c.width/v.logicalW,sy=c.height/v.logicalH;let px=Math.floor((r.x+r.w-3)*sx),py=Math.round(r.y*sy);let textGap=Math.floor((r.x+r.w*.34)*sx);function read(x,y,n){return [...Array(n)].map((_,i)=>Array.from(g.getImageData(x,y+i,1,1).data).slice(0,3));}return {size:[c.width,c.height],bar:read(textGap,py,Math.min(7,Math.round(14*sy))),panel:read(px,py-Math.max(2,Math.round(4*sy)),2),edge:read(px,py,Math.min(7,Math.round(14*sy)))};}"""
+            """()=>{let c=document.querySelector('#game'),v=__frozenUI.viewport,r=__frozenUI.hitRows.find(r=>r.index===4),sx=c.width/v.logicalW,sy=c.height/v.logicalH;let px=Math.floor((r.x+r.w-3)*sx),py=Math.round(r.y*sy);let textGap=Math.floor((r.x+r.w*.34)*sx);function read(x,y,n){let d=__frozenUI.readPixels(x,y,1,n);return [...Array(n)].map((_,i)=>[d[i*4],d[i*4+1],d[i*4+2]]);}return {size:[c.width,c.height],bar:read(textGap,py,Math.min(7,Math.round(14*sy))),panel:read(px,py-Math.max(2,Math.round(4*sy)),2),edge:read(px,py,Math.min(7,Math.round(14*sy)))};}"""
         )
         assert info["size"][1] >= 480, info
         for key, palette in [

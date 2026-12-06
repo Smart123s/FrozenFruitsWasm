@@ -51,7 +51,7 @@ with sync_playwright() as p:
     # all nine menu choices within the visible area and correctly scaled hits.
     def check_menu():
         data = page.evaluate(
-            """()=>{let c=document.querySelector('#game'),w=c.width,h=c.height,g=c.getContext('2d'),rows=__frozenUI.hitRows,v=__frozenUI.viewport,footer=Math.round(Math.min(60,Math.floor(v.logicalH*.17))*h/v.logicalH),edge=[];for(let x of [0,w-1]){let a=g.getImageData(x,h-footer,1,footer).data;edge.push([...a].some((v,i)=>i%4!==3&&v!==0));}return {w:v.logicalW,h:v.logicalH,rows,edge,footer:footer*v.logicalH/h,bg:Array.from(g.getImageData(0,0,1,h-footer).data)};}"""
+            """()=>{let c=document.querySelector('#game'),w=c.width,h=c.height,rows=__frozenUI.hitRows,v=__frozenUI.viewport,footer=Math.round(Math.min(60,Math.floor(v.logicalH*.17))*h/v.logicalH),edge=[];for(let x of [0,w-1]){let a=__frozenUI.readPixels(x,h-footer,1,footer);edge.push([...a].some((v,i)=>i%4!==3&&v!==0));}return {w:v.logicalW,h:v.logicalH,rows,edge,footer:footer*v.logicalH/h,bg:Array.from(__frozenUI.readPixels(0,0,1,h-footer))};}"""
         )
         assert len(data["rows"]) == 9 and all(
             r["x"] >= 0

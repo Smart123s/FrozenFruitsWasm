@@ -5,6 +5,7 @@
 #define TW 33
 #define TH 30
 #define MAXE 480
+#define MAX_QUADS 1600
 #define EXPORT __attribute__((visibility("default")))
 typedef unsigned char u8;
 typedef unsigned int u32;
@@ -594,6 +595,92 @@ EXPORT int particle_sx(int i) { return p[i].sx; }
 EXPORT int particle_sy(int i) { return p[i].sy; }
 EXPORT int particle_w(int i) { return p[i].w; }
 EXPORT int particle_h(int i) { return p[i].h; }
+static float render_buf[MAX_QUADS * 8];
+static int render_bg_n, render_atlas_n;
+static float round_i(float v) { return (float)fl(v + .5f); }
+static void push_quad(int *n, float dx, float dy, float dw, float dh, float sx,
+                      float sy, float sw, float sh) {
+  int i = *n;
+  if (i >= MAX_QUADS)
+    return;
+  float *q = &render_buf[i * 8];
+  q[0] = dx;
+  q[1] = dy;
+  q[2] = dw;
+  q[3] = dh;
+  q[4] = sx;
+  q[5] = sy;
+  q[6] = sw;
+  q[7] = sh;
+  *n = i + 1;
+}
+EXPORT float *render_buffer(void) { return render_buf; }
+EXPORT int render_bg_count(void) { return render_bg_n; }
+EXPORT int render_atlas_count(void) { return render_atlas_n; }
+EXPORT int build_render_list(void) {
+  int n = 0;
+  for (int i = 0; i < N; i++) {
+    int t = map[i], tx = i % W, ty = i / W, bn = -1;
+    if (between(t, 85, 100))
+      bn = t - 85;
+    else if (t == 34 || between(t, 46, 50))
+      bn = background;
+    else if (!(room <= 3 && between(t, 101, 103)))
+      bn = background;
+    if (bn >= 0) {
+      push_quad(&n, (float)(tx * TW), (float)(ty * TH), TW, TH,
+                (float)((bn % 4) * 99 + (tx % 3) * TW),
+                (float)((bn / 4) * 90 + (ty % 3) * TH), TW, TH);
+    }
+  }
+  render_bg_n = n;
+  int start = n;
+  for (int i = 0; i < N; i++) {
+    int t = map[i];
+    if (between(t, 85, 100) || t == 34 || between(t, 46, 50))
+      continue;
+    float dx = (float)((i % W) * TW), dy = (float)((i / W) * TH);
+    if (room <= 3 && between(t, 101, 103)) {
+      push_quad(&n, dx, dy, TW, TH, (float)((83 % 14) * TW),
+                (float)((83 / 14) * TH), TW, TH);
+    }
+    if (t >= 0 && t < 196) {
+      push_quad(&n, dx, dy, TW, TH, (float)((t % 14) * TW),
+                (float)((t / 14) * TH), TW, TH);
+    }
+  }
+  for (int i = 0; i < N; i++) {
+    int t = map[i];
+    if (between(t, 46, 50)) {
+      int off = ((int)(clockt * UNIT) + portal_seed[i]) % 30;
+      push_quad(&n, (float)((i % W) * TW), (float)((i / W) * TH), TW, TH,
+                (float)((t % 14) * TW), (float)((t / 14) * TH + off), TW, TH);
+    }
+  }
+  for (int i = 0; i < ec; i++) {
+    int t = enemy_tile(i);
+    if (t >= 0) {
+      float w = (float)enemy_width(i);
+      push_quad(&n, round_i(e[i].x - 16.5f), round_i(e[i].y - 15.f), w, TH,
+                (float)((t % 14) * TW), (float)((t / 14) * TH), w, TH);
+    }
+  }
+  for (int i = 0; i < 160; i++) {
+    if (p[i].t > 0) {
+      int t = p[i].tile;
+      push_quad(&n, round_i(p[i].x), round_i(p[i].y), (float)p[i].w,
+                (float)p[i].h, (float)((t % 14) * TW + p[i].sx),
+                (float)((t / 14) * TH + p[i].sy), (float)p[i].w, (float)p[i].h);
+    }
+  }
+  int bt = get_ball_tile();
+  if (bt >= 0) {
+    push_quad(&n, round_i(x - 10.f), round_i(y - 9.f), 20.f, 20.f,
+              (float)((bt % 14) * TW), (float)((bt / 14) * TH), 20.f, 20.f);
+  }
+  render_atlas_n = n - start;
+  return n;
+}
 EXPORT void new_game(void) {
   practice = 0;
   hub = 1;

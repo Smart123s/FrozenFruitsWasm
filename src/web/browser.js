@@ -1,30 +1,25 @@
-/* Native WASM simulation; Canvas2D, browser audio, storage and input adapter. */
+/* Native WASM simulation; batched WebGL, browser audio, storage and input adapter. */
 (async () => {
   "use strict";
   const $ = (id) => document.getElementById(id),
     cvs = $("game"),
-    stage = $("stage"),
-    screen = cvs.getContext("2d", { alpha: false }),
-    scene = document.createElement("canvas"),
-    sc = scene.getContext("2d", { alpha: false });
-  let ctx = screen;
-  const menuCredits = document.createElement("canvas"),
-    menuFooter = document.createElement("canvas"),
-    menuLogo = document.createElement("canvas"),
-    menuBg = document.createElement("canvas"),
-    bgCtx = menuBg.getContext("2d", { alpha: false }),
-    frameLayer = document.createElement("canvas"),
-    uiLayer = document.createElement("canvas"),
-    sharpLayer = document.createElement("canvas"),
-    v14Layer = document.createElement("canvas");
-  let menuArtReady = false;
+    stage = $("stage");
+  let dirty = true,
+    lastAria = "",
+    lastModeAttr = "";
+  const glr = window.FrozenRenderer
+    ? window.FrozenRenderer.create(cvs, () => {
+      dirty = true;
+      render();
+    })
+    : null;
+  if (!glr) {
+    $("loading").textContent = "WebGL is required to run Frozen Fruits.";
+    return;
+  }
   cvs.width = 640;
   cvs.height = 480;
-  scene.width = 792;
-  scene.height = 600;
-  ctx.imageSmoothingEnabled = false;
-  sc.imageSmoothingEnabled = false;
-  bgCtx.imageSmoothingEnabled = false;
+  let renderBufView = null;
   const assets = window.FrozenAssets, bytes = assets.bytes, img = assets.image;
   const clamp = (v, l, h) => Math.max(l, Math.min(h, v)),
     range = (v, a, b) => v >= a && v <= b;
@@ -53,7 +48,6 @@
     vectorTimer = 0,
     vectorJob = 0,
     texScale = 1,
-    sceneScale = 1,
     levelBanks = {},
     mode = "main",
     selection = 0,
@@ -61,9 +55,6 @@
     touch = 0,
     last = performance.now(),
     accum = 0,
-    mapCache = [],
-    lastBg = -1,
-    lastRoom = -1,
     cameraX = 0,
     cameraY = 0,
     resetCamera = true,
@@ -531,96 +522,52 @@
       bankAttempted = false;
     }
   });
-  function tile(c, t, x, y, source = atlas) {
+  function tile(t, x, y) {
     if (t < 0 || t >= 196) return;
-    c.drawImage(
-      source,
-      (t % 14 * 33) * texScale,
-      (Math.floor(t / 14) * 30) * texScale,
-      33 * texScale,
-      30 * texScale,
+    glr.quad(
+      "atlas",
       Math.round(x),
       Math.round(y),
       33,
       30,
-    );
-  }
-  function crop(c, source, t, sx, sy, w, h, x, y) {
-    c.drawImage(
-      source,
-      (t % 14 * 33 + sx) * texScale,
-      (Math.floor(t / 14) * 30 + sy) * texScale,
-      w * texScale,
-      h * texScale,
-      Math.round(x),
-      Math.round(y),
-      w,
-      h,
-    );
-  }
-  function backdrop(c, n, x, y) {
-    const bs = bg._scale || texScale;
-    c.drawImage(
-      bg,
-      ((n % 4) * 99 + (x % 3) * 33) * bs,
-      (Math.floor(n / 4) * 90 + (y % 3) * 30) * bs,
-      33 * bs,
-      30 * bs,
-      x * 33,
-      y * 30,
+      (t % 14) * 33,
+      Math.floor(t / 14) * 30,
       33,
       30,
     );
-  }
-  function paintTile(i, t, b) {
-    let x = i % 24, y = Math.floor(i / 24);
-    if (range(t, 85, 100)) {
-      backdrop(sc, t - 85, x, y);
-      return;
-    }
-    if (t === 34 || range(t, 46, 50)) {
-      backdrop(sc, b, x, y);
-      return;
-    }
-    if (lastRoom <= 3 && range(t, 101, 103)) {
-      tile(sc, 83, x * 33, y * 30);
-    } else {
-      backdrop(sc, b, x, y);
-    }
-    tile(sc, t, x * 33, y * 30);
   }
   // Bitmap font from the original atlas (402320, 402520). The original M/W
   // extensions overlap the next glyph by five pixels; backgrounds use B/C/D.
   const glyphs = "abcdefghijklmnopqrstuvwxyz0123456789-.,%()MWBCDST";
-  function glyph(ch, x, y, source = atlas) {
+  function glyph(ch, x, y) {
     let i = glyphs.indexOf(ch);
     if (i < 0) return;
-    ctx.drawImage(
-      source,
-      ((i < 46 ? i : i - 46) * 10) * texScale,
-      (i < 46 ? 420 : 434) * texScale,
-      10 * texScale,
-      14 * texScale,
+    glr.quad(
+      "atlas",
       Math.round(x),
       Math.round(y),
+      10,
+      14,
+      (i < 46 ? i : i - 46) * 10,
+      i < 46 ? 420 : 434,
       10,
       14,
     );
   }
   function label(str, x, y, style = 0) {
     let bar = ["", "B", "C", "D"][style] || "";
-    if (bar) glyph(bar, x - 10, y, atlas);
+    if (bar) glyph(bar, x - 10, y);
     for (let ch of str) {
-      if (bar) glyph(bar, x, y, atlas);
+      if (bar) glyph(bar, x, y);
       glyph(ch, x, y);
       x += 10;
       if (ch === "m" || ch === "w") {
-        if (bar) glyph(bar, x, y, atlas);
+        if (bar) glyph(bar, x, y);
         glyph(ch.toUpperCase(), x, y);
         x += 5;
       }
     }
-    if (bar) glyph(bar, x, y, atlas);
+    if (bar) glyph(bar, x, y);
     return x;
   }
   // These are the exact alternating RGB colors from original tile 122 and
@@ -630,57 +577,16 @@
     "#395a18",
     "#394a21",
   ], ["#943100", "#842900"]];
-  const stripePatterns = new Map();
-  function stripePattern(style) {
-    if (!stripePatterns.has(style)) {
-      const c = document.createElement("canvas");
-      c.width = 1;
-      c.height = 2;
-      const g = c.getContext("2d");
-      stripeColors[style].forEach((color, i) => {
-        g.fillStyle = color;
-        g.fillRect(0, i, 1, 1);
-      });
-      stripePatterns.set(style, screen.createPattern(c, "repeat"));
-    }
-    return stripePatterns.get(style);
-  }
-  function pixelRect(x, y, w, h, draw) {
-    const m = screen.getTransform(),
-      l = Math.round(x * m.a + m.e),
-      t = Math.round(y * m.d + m.f),
-      r = Math.round((x + w) * m.a + m.e),
-      b = Math.round((y + h) * m.d + m.f);
-    if (r <= l || b <= t) return;
-    screen.save();
-    screen.setTransform(1, 0, 0, 1, l, t);
-    try {
-      draw(r - l, b - t);
-    } finally {
-      screen.restore();
-    }
-  }
   function striped(x, y, w, h, style = 0, border = false) {
-    pixelRect(x, y, w, h, (pw, ph) => {
-      screen.fillStyle = stripePattern(style);
-      screen.fillRect(0, 0, pw, ph);
-      if (border) {
-        screen.fillStyle = "#2131a5";
-        screen.fillRect(0, 0, pw, 1);
-        screen.fillRect(0, 0, 1, ph);
-        screen.fillStyle = "#7b8cde";
-        screen.fillRect(pw - 1, 0, 1, ph);
-        screen.fillRect(0, ph - 1, pw, 1);
-      }
-    });
+    const pair = stripeColors[style];
+    glr.stripedRect(x, y, w, h, pair[0], pair[1], border);
   }
   function panel(x, y, cols, rows) {
     striped(x, y, cols * 33, rows * 30, 0, true);
   }
   function plusGlyph(x, y) {
     glyph("-", x, y);
-    ctx.fillStyle = "#ef7300";
-    ctx.fillRect(Math.round(x) + 4, Math.round(y) + 3, 2, 6);
+    glr.rect(Math.round(x) + 4, Math.round(y) + 3, 2, 6, "#ef7300");
   }
   function row(str, x, y, index, style = 0, value = "", valueX = 0) {
     const adjust = range(index, 3, 6),
@@ -724,160 +630,26 @@
       return out;
     });
   }
-  // Composite the atlas at native integer coordinates before any resizing.
-  // This avoids seams between tiles caused by individually scaled drawImage calls.
-  function layer(c, w, h, draw) {
-    const s = texScale > 1
-      ? Math.max(1, Math.min(texScale, Math.floor(4096 / Math.max(1, w, h))))
-      : 1;
-    const rw = w * s, rh = h * s;
-    c._scale = s;
-    if (c.width !== rw || c.height !== rh) {
-      c.width = rw;
-      c.height = rh;
-    }
-    const old = ctx;
-    ctx = c.getContext("2d");
-    ctx.setTransform(s, 0, 0, s, 0, 0);
-    ctx.imageSmoothingEnabled = s > 1;
-    if (s > 1) ctx.imageSmoothingQuality = "high";
-    ctx.clearRect(0, 0, w, h);
+  function drawPanelUI(w, h, x, y, dw, dh, draw) {
+    glr.presentFbo();
+    glr.setView(x, y, dw / w, dh / h);
     try {
       draw();
     } finally {
-      ctx = old;
+      glr.setView(0, 0, 1, 1);
     }
-  }
-  // Sharp-bilinear presentation: integer-upscale native pixel art first so
-  // fractional display/scale ratios keep uniform stroke widths and crisp edges.
-  function presentSharp(src, sx, sy, sw, sh, dx, dy, dw, dh) {
-    if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
-    const s = src._scale || texScale;
-    sx *= s;
-    sy *= s;
-    sw *= s;
-    sh *= s;
-    if (s > 1) {
-      screen.save();
-      screen.setTransform(1, 0, 0, 1, 0, 0);
-      screen.imageSmoothingEnabled = true;
-      screen.imageSmoothingQuality = "high";
-      screen.drawImage(src, sx, sy, sw, sh, dx, dy, dw, dh);
-      screen.restore();
-      return;
-    }
-    const k = clamp(Math.ceil(Math.max(dw / sw, dh / sh)), 1, 6);
-    screen.save();
-    screen.setTransform(1, 0, 0, 1, 0, 0);
-    if (k === 1 && Math.abs(dw - sw) < .01 && Math.abs(dh - sh) < .01) {
-      screen.imageSmoothingEnabled = false;
-      screen.drawImage(
-        src,
-        sx,
-        sy,
-        sw,
-        sh,
-        Math.round(dx),
-        Math.round(dy),
-        Math.round(dw),
-        Math.round(dh),
-      );
-      screen.restore();
-      return;
-    }
-    let tex = src, tx = sx, ty = sy, tw = sw, th = sh;
-    if (k > 1) {
-      const kw = sw * k, kh = sh * k;
-      if (sharpLayer.width !== kw || sharpLayer.height !== kh) {
-        sharpLayer.width = kw;
-        sharpLayer.height = kh;
-      }
-      const hc = sharpLayer.getContext("2d");
-      hc.setTransform(1, 0, 0, 1, 0, 0);
-      hc.imageSmoothingEnabled = false;
-      hc.clearRect(0, 0, kw, kh);
-      hc.drawImage(src, sx, sy, sw, sh, 0, 0, kw, kh);
-      tex = sharpLayer;
-      tx = 0;
-      ty = 0;
-      tw = kw;
-      th = kh;
-    }
-    screen.imageSmoothingEnabled = true;
-    screen.imageSmoothingQuality = "high";
-    screen.drawImage(tex, tx, ty, tw, th, dx, dy, dw, dh);
-    screen.restore();
-  }
-  function drawPanelUI(w, h, dx, dy, dw, dh, draw) {
-    screen.save();
-    screen.setTransform(dw / w, 0, 0, dh / h, dx, dy);
-    try {
-      layer(uiLayer, w, h, draw);
-    } finally {
-      screen.restore();
-    }
-    presentSharp(uiLayer, 0, 0, w, h, dx, dy, dw, dh);
-  }
-  function prepareMenuArt() {
-    if (menuArtReady) return;
-    layer(menuFooter, 660, 60, () => {
-      for (let x = 0; x < 20; x++) {
-        tile(ctx, 154 + x, x * 33, 0);
-        tile(ctx, 174 + x, x * 33, 30);
-      }
-    });
-    layer(menuLogo, 296, 53, () => {
-      ctx.drawImage(
-        atlas,
-        0,
-        270 * texScale,
-        296 * texScale,
-        53 * texScale,
-        0,
-        0,
-        296,
-        53,
-      );
-    });
-    layer(v14Layer, 40, 14, () => {
-      label(activeGame === 2 ? "v2.0" : "v1.4", 0, 0);
-    });
-    menuArtReady = true;
   }
   // Original 402dd0 and 408024-408142: start on tile 137, pause 3.5s, then sweep
   // one diagonal per frame (60 Hz) cycling tiles 123..125, 135..137.
-  function paintMenuBg() {
-    for (let y = 0; y < bgRows; y++) {
-      for (let x = 0; x < bgCols; x++) {
-        tile(bgCtx, bgGrid[y * bgCols + x], x * 33, y * 30);
-      }
-    }
-  }
   function ensureMenuBg(cols, rows) {
-    const s = texScale > 1
-      ? Math.max(
-        1,
-        Math.min(texScale, Math.floor(4096 / Math.max(1, cols * 33, rows * 30))),
-      )
-      : 1;
-    if (
-      bgCols === cols && bgRows === rows && bgGrid &&
-      menuBg.width === cols * 33 * s &&
-      menuBg.height === rows * 30 * s
-    ) return;
+    if (bgCols === cols && bgRows === rows && bgGrid) return;
     bgCols = cols;
     bgRows = rows;
-    menuBg._scale = s;
-    menuBg.width = cols * 33 * s;
-    menuBg.height = rows * 30 * s;
-    bgCtx.setTransform(s, 0, 0, s, 0, 0);
-    bgCtx.imageSmoothingEnabled = s > 1;
     if (!bgGrid || bgGrid.length !== cols * rows) {
       bgGrid = new Uint16Array(cols * rows).fill(bgBaseTile);
     }
     bgWaveX = clamp(bgWaveX, 0, cols - 1);
     bgWaveY = clamp(bgWaveY, 0, rows - 1);
-    paintMenuBg();
   }
   function resetMenuBg() {
     bgBaseTile = 137;
@@ -886,29 +658,28 @@
     bgWaveY = 0;
     bgWaveWait = 3.5;
     bgWaveAccum = 0;
-    if (bgGrid) {
-      bgGrid.fill(137);
-      paintMenuBg();
-    }
+    if (bgGrid) bgGrid.fill(137);
+    dirty = true;
   }
   function updateMenuBg(dt) {
-    if (!atlas || !bgGrid) return;
+    if (!atlas || !bgGrid) return false;
     if (bgWaveWait > 0) {
-      if (mode === "quit") return;
+      if (mode === "quit") return false;
       bgWaveWait -= dt;
-      if (bgWaveWait > 0) return;
+      if (bgWaveWait > 0) return false;
       bgWaveAccum = -bgWaveWait;
       bgWaveWait = 0;
       bgWaveX = 0;
       bgWaveY = 0;
     } else bgWaveAccum += dt;
+    let changed = false;
     while (bgWaveAccum >= 1 / 60 && bgWaveWait <= 0) {
       bgWaveAccum -= 1 / 60;
       for (let x = bgWaveX, y = bgWaveY; x >= 0 && y < bgRows; x--, y++) {
         const i = y * bgCols + x;
         if (bgGrid[i] !== bgWaveTile) {
           bgGrid[i] = bgWaveTile;
-          tile(bgCtx, bgWaveTile, x * 33, y * 30);
+          changed = true;
         }
       }
       if (bgWaveY === 0) {
@@ -929,12 +700,14 @@
           : bgWaveTile + 1;
       }
     }
+    return changed;
   }
   // Original 4021d0: logo moves horizontally at 2*dt (dt = elapsedMs/15) between
   // 15 and 320, and vertically with exponential bounce between 10 and 65.
   function updateLogo(dt) {
     logoAccum += dt;
     const step = 1000 / 15 / 60;
+    let changed = false;
     while (logoAccum >= 1 / 60) {
       logoAccum -= 1 / 60;
       logoX += 2 * step * logoVX;
@@ -950,19 +723,34 @@
         logoVY = -logoVY;
         logoDir = 1;
       }
+      changed = true;
     }
+    return changed;
   }
-  function mainBackground(sx, sy) {
-    prepareMenuArt();
+  function mainBackground() {
     const h = Math.min(60, Math.floor(logicalH * .17)),
-      fy = Math.round((logicalH - h) * sy),
       bgH = Math.max(1, logicalH - h);
     ensureMenuBg(
       Math.max(1, Math.ceil(logicalW / 33)),
-      Math.max(1, Math.ceil(bgH / 30)),
+      Math.max(1, Math.ceil((bgH + 1) / 30)),
     );
-    presentSharp(menuBg, 0, 0, logicalW, bgH, 0, 0, cvs.width, fy);
-    presentSharp(menuFooter, 0, 0, 640, 60, 0, fy, cvs.width, cvs.height - fy);
+    glr.setView(0, 0, 1, 1);
+    glr.setClip(0, 0, logicalW, logicalH);
+    for (let y = 0; y < bgRows; y++) {
+      for (let x = 0; x < bgCols; x++) {
+        tile(bgGrid[y * bgCols + x], x * 33, y * 30);
+      }
+    }
+    glr.clearClip();
+    glr.presentFbo();
+    glr.setClip(0, bgH, logicalW, h);
+    glr.setView(0, bgH, logicalW / 640, h / 60);
+    for (let x = 0; x < 20; x++) {
+      tile(154 + x, x * 33, 0);
+      tile(174 + x, x * 33, 30);
+    }
+    glr.setView(0, 0, 1, 1);
+    glr.clearClip();
     return h;
   }
   function mainMenu() {
@@ -982,7 +770,7 @@
   // Scale every element, but reflow the composition rather than cropping a
   // scaled 640x480 screenshot. Fit only when the available area is too small.
   // The native 640x480 arrangement is unchanged at 100 percent.
-  function responsiveMainMenu(footer, sx, sy) {
+  function responsiveMainMenu(footer) {
     const header = Math.min(110, Math.floor(logicalH * .23)),
       bottom = logicalH - footer - 24;
     const fit = Math.min(
@@ -1001,69 +789,40 @@
       ),
       y = Math.round(clamp(logicalH * 225 / 480 - ph / 2, header, bottom - ph));
     hitOffset = hitOffsetY = 0;
-    drawPanelUI(231, 210, x * sx, y * sy, pw * sx, ph * sy, mainMenu);
+    drawPanelUI(231, 210, x, y, pw, ph, mainMenu);
     mapHitRows(x, y, pw / 231, ph / 210);
-    layer(menuCredits, 165, 150, () => {
-      ctx.drawImage(
-        skull,
-        0,
-        0,
-        165 * texScale,
-        150 * texScale,
-        0,
-        0,
-        165,
-        150,
-      );
-      const offset = 150 - ((30 + titleAge * (1000 / 15) * .5) % 450);
-      for (
-        const [str, tx, ty] of [
-          ["blueskied.com", 394, 130],
-          ["productions", 414, 147],
-          ["presents", 430, 170],
-          [activeGame === 2 ? "frozen fruits 2" : "frozen fruits", 398, 210],
-          ["written by", 415, 250],
-          ["karl hofer", 420, 270],
-          [activeGame === 2 ? "in 2001-2007" : "in 2000-2007", 415, 290],
-          ["visit", 408, 365],
-          ["website", 408, 381],
-          ["for more", 408, 397],
-          ["free games", 408, 413],
-        ]
-      ) {
-        let sy = Math.round(ty + offset);
-        if (sy > 153 && sy < 288) label(str, tx - 396, sy - 150);
-      }
-    });
-    presentSharp(
-      menuCredits,
-      0,
-      0,
-      165,
-      150,
-      (x + pw + gap) * sx,
-      (y + Math.round((ph - ch) / 2)) * sy,
-      cw * sx,
-      ch * sy,
-    );
+    const cx0 = x + pw + gap, cy0 = y + Math.round((ph - ch) / 2);
+    const offset = 150 - ((30 + titleAge * (1000 / 15) * .5) % 450);
+    const creditLines = [
+      ["blueskied.com", 394, 130],
+      ["productions", 414, 147],
+      ["presents", 430, 170],
+      [activeGame === 2 ? "frozen fruits 2" : "frozen fruits", 398, 210],
+      ["written by", 415, 250],
+      ["karl hofer", 420, 270],
+      [activeGame === 2 ? "in 2001-2007" : "in 2000-2007", 415, 290],
+      ["visit", 408, 365],
+      ["website", 408, 381],
+      ["for more", 408, 397],
+      ["free games", 408, 413],
+    ];
+    glr.setView(cx0, cy0, cw / 165, ch / 150);
+    glr.setClip(0, 0, 165, 150);
+    glr.quad("skull", 0, 0, 165, 150, 0, 0, 165, 150);
+    for (const [str, tx, ty] of creditLines) {
+      let cy = Math.round(ty + offset);
+      if (cy > 153 && cy < 288) label(str, tx - 396, cy - 150);
+    }
+    glr.clearClip();
+    glr.setView(0, 0, 1, 1);
     const lf = Math.min(1, (logicalW - 30) / 296, header / 110),
       lw = Math.round(296 * lf),
       lh = Math.round(53 * lf),
       phase = (logoX - 15) / 305;
     const lx = Math.round(15 + Math.max(0, logicalW - lw - 39) * phase),
       ly = Math.round(logoY * lf);
-    presentSharp(menuLogo, 0, 0, 296, 53, lx * sx, ly * sy, lw * sx, lh * sy);
-    presentSharp(
-      v14Layer,
-      0,
-      0,
-      40,
-      14,
-      10 * sx,
-      (logicalH - footer - 20) * sy,
-      40 * sx,
-      14 * sy,
-    );
+    glr.quad("atlas", lx, ly, lw, lh, 0, 270, 296, 53);
+    label(activeGame === 2 ? "v2.0" : "v1.4", 10, logicalH - footer - 20);
   }
 
   function instructions() {
@@ -1091,12 +850,12 @@
     ];
     lines.forEach((s, i) => label(s, 10, 20 + i * 20));
     for (let i = 0; i < 6; i++) {
-      tile(ctx, 21 + i, 175 + 40 * i, 70);
-      tile(ctx, 15 + i, 50 + 40 * i, 136);
-      tile(ctx, 28 + i, 200 + 40 * i, 216);
+      tile(21 + i, 175 + 40 * i, 70);
+      tile(15 + i, 50 + 40 * i, 136);
+      tile(28 + i, 200 + 40 * i, 216);
     }
-    tile(ctx, 14, 340, 162);
-    tile(ctx, 56, 436, 260);
+    tile(14, 340, 162);
+    tile(56, 436, 260);
     hitRows.push({
       index: 0,
       x: hitOffset,
@@ -1108,20 +867,10 @@
   function hud() {
     const n = String(core.get_stars());
     for (let i = 0; i < n.length + 3; i++) {
-      glyph("B", 8 + i * 10, 10, atlas);
-      glyph("B", 8 + i * 10, 12, atlas);
+      glyph("B", 8 + i * 10, 10);
+      glyph("B", 8 + i * 10, 12);
     }
-    ctx.drawImage(
-      atlas,
-      10 * texScale,
-      434 * texScale,
-      20 * texScale,
-      14 * texScale,
-      10,
-      10,
-      20,
-      14,
-    );
+    glr.quad("atlas", 10, 10, 20, 14, 10, 434, 20, 14);
     label(n, 32, 13);
   }
   // Original 401280 and 407eda-408005: select a map quadrant by the
@@ -1185,123 +934,38 @@
     cameraResize = false;
   }
   function renderGame() {
-    let room = core.get_room(), b = core.get_background();
-    if (room !== lastRoom || b !== lastBg) {
-      mapCache = [];
-      lastRoom = room;
-      lastBg = b;
-    }
-    for (let i = 0; i < 480; i++) {
-      let t = core.get_map(i);
-      if (t !== mapCache[i]) {
-        paintTile(i, t, b);
-        mapCache[i] = t;
-      }
-    }
+    let room = core.get_room();
     const cx = Math.round(cameraX), cy = Math.round(cameraY);
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, 0, viewW, viewH);
-    ctx.clip();
-    ctx.drawImage(
-      scene,
-      cx * sceneScale,
-      cy * sceneScale,
-      viewW * sceneScale,
-      viewH * sceneScale,
-      0,
-      0,
-      viewW,
-      viewH,
-    );
-    ctx.save();
-    ctx.translate(-cx, -cy);
-    for (let i = 0; i < 480; i++) {
-      let off = core.portal_offset(i);
-      if (off >= 0) {
-        crop(
-          ctx,
-          atlas,
-          mapCache[i],
-          0,
-          off,
-          33,
-          30,
-          (i % 24) * 33,
-          Math.floor(i / 24) * 30,
-        );
-      }
-    }
-    for (let i = 0; i < core.enemy_count(); i++) {
-      let t = core.enemy_tile(i);
-      if (t >= 0) {
-        crop(
-          ctx,
-          atlas,
-          t,
-          0,
-          0,
-          core.enemy_width(i),
-          30,
-          core.enemy_x(i) - 16.5,
-          core.enemy_y(i) - 15,
-        );
-      }
-    }
-    for (let i = 0; i < 160; i++) {
-      let t = core.particle_tile(i);
-      if (t >= 0) {
-        crop(
-          ctx,
-          atlas,
-          t,
-          core.particle_sx(i),
-          core.particle_sy(i),
-          core.particle_w(i),
-          core.particle_h(i),
-          core.particle_x(i),
-          core.particle_y(i),
-        );
-      }
-    }
-    const bt = core.get_ball_tile();
-    if (bt >= 0) {
-      crop(ctx, atlas, bt, 0, 0, 20, 20, core.get_x() - 10, core.get_y() - 9);
-    }
+    core.build_render_list();
+    const bgN = core.render_bg_count();
+    const atN = core.render_atlas_count();
+    glr.setView(worldMargin, worldMarginY, 1, 1);
+    glr.setClip(0, 0, viewW, viewH);
+    glr.setView(worldMargin - cx, worldMarginY - cy, 1, 1);
+    glr.drawWasmQuads("bg", renderBufView, bgN);
+    glr.drawWasmQuads("atlas", renderBufView.subarray(bgN * 8), atN);
     if (core.get_status() === 2) {
       let t = clamp(130 - core.get_delay() * (1000 / 15), 0, 130);
       for (let i = 0; i < 8; i++) {
         let a = i * .8 + t * .04;
         tile(
-          ctx,
           87 + Math.floor(t * .2) % 8,
           core.get_win_x() - 20 - Math.sin(a) * t,
           core.get_win_y() - 18 + Math.cos(a) * t,
-          atlas,
         );
       }
     }
-    ctx.restore();
+    glr.setView(worldMargin, worldMarginY, 1, 1);
     if (room <= 3) hud();
-    // Original atlas rectangle (407120). Keep the prompt in the viewport even
-    // when the ball is near the edge; it scales with the world and HUD.
     if (mode === "game" && core.get_waiting()) {
-      let bob = 3 - 12 * Math.abs((titleAge * (1000 / 15) * .5 / 12) % 1 - .5);
+      let bob = 3 -
+        12 * Math.abs((titleAge * (1000 / 15) * .5 / 12) % 1 - .5);
       let px = clamp(Math.round(core.get_x() - cx - 73), 0, viewW - 162),
         py = clamp(Math.round(core.get_y() - cy - 39 + bob), 0, viewH - 28);
-      ctx.drawImage(
-        atlas,
-        165 * texScale,
-        240 * texScale,
-        162 * texScale,
-        28 * texScale,
-        px,
-        py,
-        162,
-        28,
-      );
+      glr.quad("atlas", px, py, 162, 28, 165, 240, 162, 28);
     }
-    ctx.restore();
+    glr.clearClip();
+    glr.setView(0, 0, 1, 1);
   }
   function pauseMenu() {
     let dead = mode === "death",
@@ -1417,45 +1081,37 @@
   }
   function render() {
     if (!core) return;
+    dirty = false;
     syncPractice();
     hitRows = [];
     const dpr = window.devicePixelRatio || 1,
       bw = Math.max(1, Math.round(stageW * dpr)),
       bh = Math.max(1, Math.round(stageH * dpr));
-    if (cvs.width !== bw || cvs.height !== bh) {
-      cvs.width = bw;
-      cvs.height = bh;
-    }
     if (settings.textures === "vector") {
       if (!textureSets.vector) ensureVectorReady();
-      else if (vectorScale !== desiredVectorScale()) scheduleVectorRefresh();
+      else if (vectorScale < desiredVectorScale()) scheduleVectorRefresh();
     }
-    const sx = bw / logicalW, sy = bh / logicalH;
-    screen.setTransform(1, 0, 0, 1, 0, 0);
-    screen.imageSmoothingEnabled = false;
-    screen.fillStyle = "#000";
-    screen.fillRect(0, 0, bw, bh);
+    if (!glr.beginFrame(bw, bh, logicalW, logicalH, settings.textures === "original")) {
+      return;
+    }
     if (["main", "instructions", "quit"].includes(mode)) {
-      const footer = mainBackground(sx, sy);
+      const footer = mainBackground();
       if (mode === "instructions") {
         const f = Math.min(1, logicalW / 640, (logicalH - footer) / 420);
         hitOffset = Math.floor((logicalW - 640 * f) / 2);
         hitOffsetY = Math.floor((logicalH - footer - 420 * f) / 2);
-        layer(uiLayer, 640, 420, instructions);
-        presentSharp(
-          uiLayer,
-          0,
-          0,
+        drawPanelUI(
           640,
           420,
-          hitOffset * sx,
-          hitOffsetY * sy,
-          640 * f * sx,
-          420 * f * sy,
+          hitOffset,
+          hitOffsetY,
+          640 * f,
+          420 * f,
+          instructions,
         );
         hitRows = [{ index: 0, x: 0, y: 0, w: logicalW, h: logicalH }];
       } else if (mode === "main") {
-        responsiveMainMenu(footer, sx, sy);
+        responsiveMainMenu(footer);
       } else {
         const f = Math.min(
             1,
@@ -1467,7 +1123,7 @@
           x = Math.round((logicalW - w) / 2),
           y = Math.round((logicalH - footer - h) / 2);
         hitOffset = hitOffsetY = 0;
-        drawPanelUI(297, 120, x * sx, y * sy, w * sx, h * sy, () => {
+        drawPanelUI(297, 120, x, y, w, h, () => {
           panel(0, 0, 9, 4);
           label("game closed", 55, 30);
           row("start game", 55, 70, 0);
@@ -1477,30 +1133,28 @@
     } else {
       hitOffset = worldMargin;
       hitOffsetY = worldMarginY;
-      layer(frameLayer, logicalW, logicalH, () => {
-        ctx.fillStyle = "#000";
-        ctx.fillRect(0, 0, logicalW, logicalH);
-        ctx.save();
-        ctx.translate(worldMargin, worldMarginY);
-        renderGame();
-        ctx.restore();
-      });
-      presentSharp(frameLayer, 0, 0, logicalW, logicalH, 0, 0, bw, bh);
+      renderGame();
       if (mode === "pause" || mode === "death") {
         hitOffset = hitOffsetY = 0;
-        drawPanelUI(logicalW, logicalH, 0, 0, bw, bh, pauseMenu);
+        drawPanelUI(logicalW, logicalH, 0, 0, logicalW, logicalH, pauseMenu);
       }
     }
-    cvs.dataset.mode = mode;
-    stage.dataset.mode = mode;
-    cvs.setAttribute(
-      "aria-label",
-      (activeGame === 2 ? "Frozen Fruits 2 " : "Frozen Fruits ") + mode +
-        (mode === "game"
-          ? "; room " + core.get_room() + ", stars " + core.get_stars() +
-            (core.get_waiting() ? "; push Space or Shift to start" : "")
-          : ""),
-    );
+    glr.endFrame();
+    if (lastModeAttr !== mode) {
+      lastModeAttr = mode;
+      cvs.dataset.mode = mode;
+      stage.dataset.mode = mode;
+    }
+    const aria = (activeGame === 2 ? "Frozen Fruits 2 " : "Frozen Fruits ") +
+      mode +
+      (mode === "game"
+        ? "; room " + core.get_room() + ", stars " + core.get_stars() +
+          (core.get_waiting() ? "; push Space or Shift to start" : "")
+        : "");
+    if (aria !== lastAria) {
+      lastAria = aria;
+      cvs.setAttribute("aria-label", aria);
+    }
   }
   // Original 403011-403037: rand()%100, 0..42 COOLFRAU, 43..85 COOLMANN, 86..99 TSCHIRP.
   function completionSound() {
@@ -1518,7 +1172,6 @@
     if (ev & 64) playSound("woosh.wav");
     if (ev & 128) playSound("bouncesound.wav", 10 ** (-10 / 20));
     if (ev & 32) {
-      mapCache = [];
       resetCamera = true;
     }
     if (core.get_saveflag()) save();
@@ -1541,15 +1194,23 @@
         consume();
         accum -= 1 / 120;
       }
+      updateCamera(dt);
+      dirty = true;
     } else {
       accum = 0;
       if (["main", "instructions", "quit"].includes(mode)) {
-        updateMenuBg(dt);
-        if (mode === "main") updateLogo(dt);
+        if (updateMenuBg(dt)) dirty = true;
+        if (mode === "main") {
+          updateLogo(dt);
+          dirty = true;
+        }
+      }
+      if (resetCamera || cameraResize) {
+        updateCamera(dt);
+        dirty = true;
       }
     }
-    updateCamera(dt);
-    render();
+    if (dirty) render();
     requestAnimationFrame(frame);
   }
   function clearTouches() {
@@ -1569,7 +1230,6 @@
     render();
   }
   function launch() {
-    mapCache = [];
     resetCamera = true;
     updateCamera(0);
     setMode("game");
@@ -1627,11 +1287,16 @@
   function desiredVectorScale() {
     const dpr = window.devicePixelRatio || 1,
       bw = Math.max(1, Math.round(stageW * dpr)),
-      bh = Math.max(1, Math.round(stageH * dpr));
-    return clamp(Math.ceil(Math.max(bw / logicalW, bh / logicalH)), 1, 8);
+      bh = Math.max(1, Math.round(stageH * dpr)),
+      maxS = clamp(Math.floor(glr.maxTextureSize / 463), 1, 8),
+      needed = Math.ceil(Math.max(bw / logicalW, bh / logicalH));
+    for (const tier of [1, 2, 4, 6, 8]) {
+      if (tier >= needed) return Math.min(tier, maxS);
+    }
+    return maxS;
   }
   function rasterizeBg(s) {
-    const bs = Math.min(s, 4);
+    const bs = Math.min(s, clamp(Math.floor(glr.maxTextureSize / 396), 1, 8));
     const c = assets.rasterize(vectorSources.bg, bs);
     c._scale = bs;
     return c;
@@ -1660,14 +1325,14 @@
       skull: assets.rasterize(vectorSources.skull, initS),
       scale: initS,
     };
-    scheduleVectorRefresh(true, true);
+    if (desired > initS) scheduleVectorRefresh(true, true);
   }
   function scheduleVectorRefresh(soon = false, resetDebounce = false) {
     if (!vectorSources || settings.textures !== "vector") return;
     const s = desiredVectorScale();
-    const fullReady = textureSets.vector && vectorScale === s &&
-      textureSets.vector.atlases[1] && textureSets.vector.atlases[2];
-    if (fullReady) return;
+    if (textureSets.vector && vectorScale >= s && textureSets.vector.atlases[activeGame]) {
+      return;
+    }
     if (!resetDebounce && vectorTargetScale === s && (vectorTimer || vectorJob)) {
       return;
     }
@@ -1679,12 +1344,6 @@
       if (job !== vectorJob || settings.textures !== "vector") return;
       const g = activeGame;
       const other = g === 1 ? 2 : 1;
-      const prev = textureSets.vector;
-      if (prev && vectorScale === s && prev.atlases[g] && !prev.atlases[other]) {
-        prev.atlases[other] = assets.rasterize(vectorSources.atlases[other], s);
-        vectorTargetScale = 0;
-        return;
-      }
       let aActive = null, newSkull = null, newBg = null;
       const nextTick = (fn) => setTimeout(fn, 0);
       nextTick(() => {
@@ -1706,38 +1365,31 @@
               skull: newSkull,
               scale: s,
             };
+            vectorTargetScale = 0;
             applyTextures();
             render();
-            nextTick(() => {
-              if (job !== vectorJob || settings.textures !== "vector") return;
-              if (textureSets.vector && textureSets.vector.scale === s) {
-                textureSets.vector.atlases[other] = assets.rasterize(
-                  vectorSources.atlases[other],
-                  s,
-                );
-                if (activeGame === other) {
-                  atlas = textureSets.vector.atlases[other];
-                  render();
-                }
-              }
-              vectorTargetScale = 0;
-            });
           });
         });
       });
-    }, soon ? 60 : 250);
+    }, soon ? 40 : 180);
+  }
+  function syncGPUTextures() {
+    if (!glr || !atlas || !bg || !skull) return;
+    const linear = settings.textures !== "original";
+    glr.uploadTexture("atlas", atlas, 463, 449, linear);
+    glr.uploadTexture("bg", bg, 396, 360, linear);
+    glr.uploadTexture("skull", skull, 165, 150, linear);
   }
   function applyTextures() {
     if (settings.textures === "vector") {
       if (!textureSets.vector) ensureVectorReady();
-      else if (vectorScale !== desiredVectorScale()) scheduleVectorRefresh();
+      else if (vectorScale < desiredVectorScale()) scheduleVectorRefresh();
     } else {
       cancelVectorRefresh();
     }
     const pack = textureSets[settings.textures] || textureSets.original;
     if (!pack) return;
     texScale = pack.scale || 1;
-    sceneScale = texScale > 1 ? Math.min(texScale, 5) : 1;
     atlases = pack.atlases;
     if (
       !atlases[activeGame] && settings.textures === "vector" && vectorSources
@@ -1750,33 +1402,8 @@
     atlas = atlases[activeGame];
     bg = pack.bg;
     skull = pack.skull;
-    const sw = 792 * sceneScale, sh = 600 * sceneScale;
-    if (scene.width !== sw || scene.height !== sh) {
-      scene.width = sw;
-      scene.height = sh;
-    }
-    sc.setTransform(sceneScale, 0, 0, sceneScale, 0, 0);
-    sc.imageSmoothingEnabled = sceneScale > 1;
-    if (sceneScale > 1) sc.imageSmoothingQuality = "high";
-    menuArtReady = false;
-    mapCache = [];
-    if (bgGrid) {
-      const bs = texScale > 1
-        ? Math.max(
-          1,
-          Math.min(
-            texScale,
-            Math.floor(4096 / Math.max(1, bgCols * 33, bgRows * 30)),
-          ),
-        )
-        : 1;
-      menuBg._scale = bs;
-      menuBg.width = bgCols * 33 * bs;
-      menuBg.height = bgRows * 30 * bs;
-      bgCtx.setTransform(bs, 0, 0, bs, 0, 0);
-      bgCtx.imageSmoothingEnabled = bs > 1;
-      paintMenuBg();
-    }
+    syncGPUTextures();
+    dirty = true;
   }
   function toggleTextures(d = 1) {
     const idx = textureModes.indexOf(settings.textures);
@@ -1852,6 +1479,7 @@
       hi = mode === "main" ? 9 : mode === "pause" || mode === "death" ? 8 : 0;
     selection = low + (selection - low + d + hi - low + 1) % (hi - low + 1);
     playSound("bleep1.wav");
+    dirty = true;
   }
   async function fullscreen() {
     cvs.focus({ preventScroll: true });
@@ -1908,6 +1536,20 @@
       }
     }).observe(stage);
   }
+  let dprMedia = null;
+  function watchDPR() {
+    if (dprMedia) dprMedia.onchange = null;
+    if (typeof matchMedia !== "function") return;
+    dprMedia = matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+    dprMedia.onchange = () => {
+      watchDPR();
+      if (core) {
+        resizeViewport();
+        render();
+      }
+    };
+  }
+  watchDPR();
   function switchGame(nextGame) {
     const g = Number(nextGame) === 2 ? 2 : 1;
     if (!core || g === activeGame) return;
@@ -1919,9 +1561,9 @@
       atlases[g] = assets.rasterize(vectorSources.atlases[g], texScale);
     }
     atlas = atlases[g];
+    syncGPUTextures();
     progress = progressByGame[g];
-    menuArtReady = false;
-    mapCache = [];
+    dirty = true;
     resetCamera = true;
     resetMenuBg();
     new Uint8Array(core.memory.buffer, core.level_buffer(), 39 * 481).set(
@@ -2203,7 +1845,10 @@
     }
     if (isTouch(e)) return;
     const p = canvasPoint(e), h = canvasHit(p);
-    if (h && selection !== h.index) selection = h.index;
+    if (h && selection !== h.index) {
+      selection = h.index;
+      dirty = true;
+    }
     cvs.style.cursor = h ? "pointer" : "default";
   });
   cvs.addEventListener("pointerdown", (e) => {
@@ -2261,6 +1906,11 @@
       Promise.all(assets.config.effects.map((n) => assets.get(n))),
     ]);
     core = w.instance.exports;
+    renderBufView = new Float32Array(
+      core.memory.buffer,
+      core.render_buffer(),
+      1600 * 8,
+    );
     const selectedGame = Number($("game-select").value) === 2 ? 2 : 1;
     if (selectedGame !== activeGame) {
       activeGame = selectedGame;
@@ -2373,6 +2023,13 @@
       },
       get storageOK() {
         return storageOK;
+      },
+      get renderer() {
+        return glr.kind;
+      },
+      readPixels(x, y, w, h) {
+        render();
+        return glr.readPixels(x, y, w, h);
       },
     };
     window.__frozenReady = true;
