@@ -55,6 +55,7 @@
     touch = 0,
     last = performance.now(),
     accum = 0,
+    renderAlpha = 1,
     cameraX = 0,
     cameraY = 0,
     resetCamera = true,
@@ -895,9 +896,9 @@
     if (reset) pos = clamp(ball - span / 2, 0, max);
     return clamp(clamp(pos, ball - span + margin, ball - margin), 0, max);
   }
-  function updateCamera(dt) {
-    const x = core.get_x(),
-      y = core.get_y(),
+  function updateCamera(dt, alpha = 1) {
+    const x = core.get_render_x(alpha),
+      y = core.get_render_y(alpha),
       q = quadrant(x, y),
       tx = q.right ? 792 - baseViewW : 0,
       ty = q.bottom ? 600 - baseViewH : 0;
@@ -935,8 +936,10 @@
   }
   function renderGame() {
     let room = core.get_room();
-    const cx = Math.round(cameraX), cy = Math.round(cameraY);
-    core.build_render_list();
+    const snap = settings.textures === "original" ? 1 : 0;
+    const cx = snap ? Math.round(cameraX) : cameraX,
+      cy = snap ? Math.round(cameraY) : cameraY;
+    core.build_render_list(renderAlpha, snap);
     const bgN = core.render_bg_count();
     const atN = core.render_atlas_count();
     glr.setView(worldMargin, worldMarginY, 1, 1);
@@ -1194,10 +1197,12 @@
         consume();
         accum -= 1 / 120;
       }
-      updateCamera(dt);
+      renderAlpha = clamp(accum * 120, 0, 1);
+      updateCamera(dt, renderAlpha);
       dirty = true;
     } else {
       accum = 0;
+      renderAlpha = 1;
       if (["main", "instructions", "quit"].includes(mode)) {
         if (updateMenuBg(dt)) dirty = true;
         if (mode === "main") {

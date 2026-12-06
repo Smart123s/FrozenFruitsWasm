@@ -22,11 +22,11 @@ static const int tubey[35] = {3, 3, 3, 3, 3, 8, 8, 8, 16, 16, 16, 16,
                               2, 2, 2, 2, 3, 3, 3, 3, 3,  3,  3};
 static const int gates[7] = {3, 5, 10, 18, 24, 32, 35};
 typedef struct {
-  float x, y, vx, vy, t, originx, originy;
+  float x, y, px, py, vx, vy, t, originx, originy;
   int kind, alive, dir, group;
 } Enemy;
 typedef struct {
-  float x, y, vx, vy, t, gravity;
+  float x, y, px, py, vx, vy, t, gravity;
   int tile, sx, sy, w, h;
 } Particle;
 static Enemy e[MAXE];
@@ -38,7 +38,8 @@ static int ec, pc, room, hub, retx, rety, colour, bomb, fruits, status, events,
 static int startwait;
 static int oldswitch = -1, hitice, bombcolour;
 static float bombclock, winx, winy;
-static float x, y, vx, vy, delay, clockt, iceSpeed, steerLock, noSteer;
+static float x, y, prev_x, prev_y, vx, vy, delay, clockt, iceSpeed, steerLock,
+    noSteer;
 static u32 rng = 937;
 static float ab(float a) { return a < 0 ? -a : a; }
 static float clamp(float a, float l, float h) {
@@ -94,7 +95,7 @@ static void put(int tx, int ty, int t) {
 static void fragment(float px, float py, int tile, int sx, int sy, int w, int h,
                      float dx, float dy, float g) {
   int j = pc++ % 160;
-  p[j] = (Particle){px, py, dx, dy, 1.f, g, tile, sx, sy, w, h};
+  p[j] = (Particle){px, py, px, py, dx, dy, 1.f, g, tile, sx, sy, w, h};
 }
 static void particles(int tx, int ty, int tile) {
   for (int j = 0; j < 2; j++)
@@ -125,8 +126,8 @@ static void smash(int tx, int ty) {
   events |= (t == 59 ? 512 : 256);
 }
 static void spawn(int tx, int ty, int c) {
-  x = tx * TW + 10.f;
-  y = ty * TH + 9.f;
+  x = prev_x = tx * TW + 10.f;
+  y = prev_y = ty * TH + 9.f;
   colour = c;
   vx = 0;
   vy = 1;
@@ -171,6 +172,8 @@ static void load(int r, int sx, int sy) {
       Enemy *a = &e[ec++];
       *a = (Enemy){.x = i % W * TW + 16.5f,
                    .y = i / W * TH + 15,
+                   .px = i % W * TW + 16.5f,
+                   .py = i / W * TH + 15,
                    .originx = i % W * TW + 16.5f,
                    .originy = i / W * TH + 15,
                    .kind = t,
@@ -298,8 +301,8 @@ static int contact(int tx, int ty) {
   if (between(t, 46, 50) && telecd == 0) {
     for (int j = 0; j < N; j++)
       if (map[j] == t + 5) {
-        x = j % W * TW + 17.f;
-        y = j / W * TH + 14.f;
+        x = prev_x = j % W * TW + 17.f;
+        y = prev_y = j / W * TH + 14.f;
         vx = 0;
         vy = 1;
         ice = 0;
@@ -598,6 +601,16 @@ EXPORT int particle_h(int i) { return p[i].h; }
 static float render_buf[MAX_QUADS * 8];
 static int render_bg_n, render_atlas_n;
 static float round_i(float v) { return (float)fl(v + .5f); }
+static float lerp_f(float a, float b, float t) { return a + (b - a) * t; }
+static float pos_f(float v, int snap) { return snap ? round_i(v) : v; }
+EXPORT float get_render_x(float alpha) {
+  float t = clamp(alpha, 0.f, 1.f);
+  return ab(x - prev_x) > 60.f ? x : lerp_f(prev_x, x, t);
+}
+EXPORT float get_render_y(float alpha) {
+  float t = clamp(alpha, 0.f, 1.f);
+  return ab(y - prev_y) > 60.f ? y : lerp_f(prev_y, y, t);
+}
 static void push_quad(int *n, float dx, float dy, float dw, float dh, float sx,
                       float sy, float sw, float sh) {
   int i = *n;
@@ -617,7 +630,8 @@ static void push_quad(int *n, float dx, float dy, float dw, float dh, float sx,
 EXPORT float *render_buffer(void) { return render_buf; }
 EXPORT int render_bg_count(void) { return render_bg_n; }
 EXPORT int render_atlas_count(void) { return render_atlas_n; }
-EXPORT int build_render_list(void) {
+EXPORT int build_render_list(float alpha, int snap) {
+  float al = clamp(alpha, 0.f, 1.f);
   int n = 0;
   for (int i = 0; i < N; i++) {
     int t = map[i], tx = i % W, ty = i / W, bn = -1;
@@ -661,21 +675,29 @@ EXPORT int build_render_list(void) {
     int t = enemy_tile(i);
     if (t >= 0) {
       float w = (float)enemy_width(i);
-      push_quad(&n, round_i(e[i].x - 16.5f), round_i(e[i].y - 15.f), w, TH,
+      float ex = ab(e[i].x - e[i].px) > 60.f ? e[i].x
+                                             : lerp_f(e[i].px, e[i].x, al);
+      float ey = ab(e[i].y - e[i].py) > 60.f ? e[i].y
+                                             : lerp_f(e[i].py, e[i].y, al);
+      push_quad(&n, pos_f(ex - 16.5f, snap), pos_f(ey - 15.f, snap), w, TH,
                 (float)((t % 14) * TW), (float)((t / 14) * TH), w, TH);
     }
   }
   for (int i = 0; i < 160; i++) {
     if (p[i].t > 0) {
       int t = p[i].tile;
-      push_quad(&n, round_i(p[i].x), round_i(p[i].y), (float)p[i].w,
+      float qx = lerp_f(p[i].px, p[i].x, al);
+      float qy = lerp_f(p[i].py, p[i].y, al);
+      push_quad(&n, pos_f(qx, snap), pos_f(qy, snap), (float)p[i].w,
                 (float)p[i].h, (float)((t % 14) * TW + p[i].sx),
                 (float)((t / 14) * TH + p[i].sy), (float)p[i].w, (float)p[i].h);
     }
   }
   int bt = get_ball_tile();
   if (bt >= 0) {
-    push_quad(&n, round_i(x - 10.f), round_i(y - 9.f), 20.f, 20.f,
+    float bx = ab(x - prev_x) > 60.f ? x : lerp_f(prev_x, x, al);
+    float by = ab(y - prev_y) > 60.f ? y : lerp_f(prev_y, y, al);
+    push_quad(&n, pos_f(bx - 10.f, snap), pos_f(by - 9.f, snap), 20.f, 20.f,
               (float)((bt % 14) * TW), (float)((bt / 14) * TH), 20.f, 20.f);
   }
   render_atlas_n = n - start;
@@ -716,6 +738,18 @@ EXPORT void practice_room(int n) {
 }
 EXPORT void tick(int keys, float dt) {
   dt = clamp(dt, 0, .0334f);
+  prev_x = x;
+  prev_y = y;
+  for (int i = 0; i < ec; i++) {
+    e[i].px = e[i].x;
+    e[i].py = e[i].y;
+  }
+  for (int i = 0; i < 160; i++) {
+    if (p[i].t > 0) {
+      p[i].px = p[i].x;
+      p[i].py = p[i].y;
+    }
+  }
   /* Do not advance the ball, enemies or simulation while the original
      start prompt is active. Held thrust from the previous room cannot
      dismiss it: the player must release, press, then release again. */
