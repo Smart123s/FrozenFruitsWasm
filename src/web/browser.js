@@ -247,6 +247,11 @@
   const isFocused = () => windowFocused && !document.hidden;
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isTV =
+    /web0s|webos|smarttv|tizen|netcast|viera|bravia|hbbtv|googletv|appletv|aft[a-z]/i
+      .test(navigator.userAgent) ||
+    typeof window.webOSSystem !== "undefined" ||
+    typeof window.PalmSystem !== "undefined";
   let iosAudio = null;
   function silentWavUri() {
     const samples = 4000,
@@ -1635,10 +1640,12 @@
   const kmap = {
     ArrowLeft: 1,
     ArrowRight: 2,
+    ArrowUp: 4,
     Numpad4: 1,
     Numpad6: 2,
     KeyA: 1,
     KeyD: 2,
+    KeyW: 4,
     Space: 4,
     ShiftLeft: 4,
     ShiftRight: 4,
@@ -1647,8 +1654,17 @@
     " ": "Space",
     Shift: "ShiftLeft",
     Enter: "Enter",
+    Select: "Enter",
     Escape: "Escape",
     Esc: "Escape",
+    GoBack: "GoBack",
+    BrowserBack: "GoBack",
+    XF86Back: "GoBack",
+    Pause: "Pause",
+    MediaPause: "Pause",
+    MediaPlayPause: "MediaPlayPause",
+    MediaPlay: "MediaPlay",
+    MediaStop: "MediaStop",
     ArrowLeft: "ArrowLeft",
     ArrowRight: "ArrowRight",
     ArrowUp: "ArrowUp",
@@ -1660,11 +1676,47 @@
     o: "KeyO",
     a: "KeyA",
     d: "KeyD",
+    w: "KeyW",
+  };
+  const keyCodeFallback = {
+    8: "Backspace",
+    13: "Enter",
+    16: "ShiftLeft",
+    19: "Pause",
+    27: "Escape",
+    32: "Space",
+    37: "ArrowLeft",
+    38: "ArrowUp",
+    39: "ArrowRight",
+    40: "ArrowDown",
+    46: "Delete",
+    403: "ColorF0Red",
+    404: "ColorF1Green",
+    405: "ColorF2Yellow",
+    406: "ColorF3Blue",
+    413: "MediaStop",
+    415: "MediaPlay",
+    461: "GoBack",
+    10009: "GoBack",
   };
   function eventCode(e) {
     if (e.code && e.code !== "Unidentified") return e.code;
-    if (!e.key) return "";
-    return keyFallback[e.key] || keyFallback[e.key.toLowerCase()] || "";
+    if (e.key && e.key !== "Unidentified") {
+      const mapped = keyFallback[e.key] || keyFallback[e.key.toLowerCase()];
+      if (mapped) return mapped;
+    }
+    return keyCodeFallback[e.keyCode || e.which] || "";
+  }
+  const isBackCode = (code) =>
+    code === "Escape" || code === "GoBack" || code === "BrowserBack";
+  const isPauseCode = (code) =>
+    isBackCode(code) || code === "Pause" || code === "MediaPause" ||
+    code === "MediaPlayPause" || code === "MediaStop" ||
+    code === "ColorF0Red";
+  function gameBit(code) {
+    if (code in kmap) return kmap[code];
+    if (isTV && (code === "Enter" || code === "MediaPlay")) return 4;
+    return 0;
   }
   addEventListener("keydown", (e) => {
     if (
@@ -1672,7 +1724,8 @@
       e.target instanceof HTMLInputElement
     ) return;
     const code = eventCode(e), keyLower = e.key?.toLowerCase();
-    if (["Space", "ShiftLeft", "ShiftRight"].includes(code)) {
+    const bit = gameBit(code);
+    if (bit === 4) {
       heldThrust.add(code);
     }
     unlockAudio();
@@ -1695,11 +1748,13 @@
       return;
     }
     if (mode === "game") {
-      if (code in kmap) {
+      if (bit) {
         e.preventDefault();
-        keys |= kmap[code];
-        if (kmap[code] === 4 && !e.repeat) syncStartInput();
-      } else if ((code === "Escape" || code === "Enter") && !e.repeat) {
+        keys |= bit;
+        if (bit === 4 && !e.repeat) syncStartInput();
+      } else if (
+        (isPauseCode(code) || (!isTV && code === "Enter")) && !e.repeat
+      ) {
         e.preventDefault();
         pause();
       }
@@ -1725,9 +1780,20 @@
       if (e.target instanceof HTMLButtonElement) return;
       e.preventDefault();
       activate();
-    } else if (code === "Escape" && !e.repeat) {
-      if (mode === "pause") setMode("game");
-      else if (mode === "instructions" || mode === "quit") setMode("main");
+    } else if (
+      (isBackCode(code) || code === "Pause" || code === "MediaPause" ||
+        code === "MediaPlayPause") &&
+      !e.repeat
+    ) {
+      if (mode === "pause") {
+        e.preventDefault();
+        setMode("game");
+      } else if (
+        isBackCode(code) && (mode === "instructions" || mode === "quit")
+      ) {
+        e.preventDefault();
+        setMode("main");
+      }
     } else if (
       (code === "Delete" || code === "Backspace") && mode === "main" &&
       selection === 0
@@ -1747,11 +1813,12 @@
   });
   addEventListener("keyup", (e) => {
     const code = eventCode(e);
+    const bit = gameBit(code);
     heldThrust.delete(code);
-    if (code in kmap) {
-      if (kmap[code] === 4 && heldThrust.size) keys |= 4;
-      else keys &= ~kmap[code];
-      if (kmap[code] === 4) syncStartInput();
+    if (bit) {
+      if (bit === 4 && heldThrust.size) keys |= 4;
+      else keys &= ~bit;
+      if (bit === 4) syncStartInput();
     }
   });
   addEventListener("blur", () => {
@@ -1802,6 +1869,7 @@
     );
   }
   const isTouch = (e) => e.pointerType === "touch" || e.pointerType === "pen";
+  const isGamePointer = (e) => isTouch(e) || (isTV && e.button === 0);
   // Outer strips (up to 22% of width, capped at 165 CSS px) run full-height for
   // steering. In the middle, the top 15% pauses; everything else thrusts/starts.
   function touchZone(e) {
@@ -1860,7 +1928,7 @@
     if (!core) return;
     const finger = isTouch(e);
     if (mode === "game") {
-      if (finger) {
+      if (isGamePointer(e)) {
         e.preventDefault();
         const zone = touchZone(e);
         if (zone === 8) {
