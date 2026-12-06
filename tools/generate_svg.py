@@ -454,8 +454,8 @@ def build_tilemap(game_num: int) -> str:
                 f'<defs><radialGradient id="{gid}" cx="34%" cy="30%" r="68%">'
                 f'<stop offset="0%" stop-color="#ffffff"/><stop offset="36%" stop-color="{c1}"/>'
                 f'<stop offset="100%" stop-color="{c2}"/></radialGradient></defs>'
-                f'<circle cx="10" cy="10" r="9" fill="url(#{gid})" stroke="#0c0c0c" stroke-width="1.2"/>'
-                '<ellipse cx="7" cy="6.5" rx="2.4" ry="1.5" fill="#ffffff" opacity="0.7" transform="rotate(-25 7 6.5)"/>',
+                f'<circle cx="10" cy="10" r="7.45" fill="url(#{gid})" stroke="#0c0c0c" stroke-width="1.1"/>'
+                '<ellipse cx="7.5" cy="7.1" rx="2.0" ry="1.25" fill="#ffffff" opacity="0.7" transform="rotate(-25 7.5 7.1)"/>',
             )
         )
 
