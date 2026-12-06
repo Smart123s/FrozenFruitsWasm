@@ -128,6 +128,17 @@ def main():
             "!__frozenUI.audio.paused&&__frozenUI.audioStats.scheduledFrames>" + str(n)
         )
         assert page.evaluate("__frozenUI.music") == 10
+        # Losing window focus must pause music; regaining focus must resume it.
+        page.evaluate("window.dispatchEvent(new Event('blur'))")
+        page.wait_for_function("__frozenUI.audio.paused")
+        n_blur = page.evaluate("__frozenUI.audioStats.scheduledFrames")
+        page.wait_for_timeout(250)
+        assert page.evaluate("__frozenUI.audioStats.scheduledFrames") == n_blur
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+        page.wait_for_function(
+            "!__frozenUI.audio.paused&&__frozenUI.audioStats.scheduledFrames>"
+            + str(n_blur)
+        )
         # Invalid replacement must not destroy the valid, playing bank.
         page.locator("#bank-import").set_input_files(
             {

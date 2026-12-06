@@ -51,6 +51,7 @@ window.FrozenMusic = (() => {
       this.epoch = 0;
       this.bankEpoch = 0;
       this.nextTime = 0;
+      this.wake = null;
       this.volume = 1;
       this.gain = context.createGain();
       this.gain.gain.value = 1;
@@ -64,7 +65,7 @@ window.FrozenMusic = (() => {
       };
     }
     get paused() {
-      return !this.running;
+      return !this.running || this.context.state !== "running";
     }
     get ready() {
       return !!this.rpc && !this.rpc.closed;
@@ -118,6 +119,8 @@ window.FrozenMusic = (() => {
     stop() {
       this.epoch++;
       this.running = false;
+      this.wake?.();
+      this.wake = null;
       for (const s of this.sources) {
         try {
           s.stop();
@@ -156,12 +159,25 @@ window.FrozenMusic = (() => {
           loaded = true;
           this.track = track;
         }
+        if (this.context.state !== "running") {
+          await new Promise((resolve) => {
+            const done = () => {
+              this.context.removeEventListener("statechange", onState);
+              if (this.wake === done) this.wake = null;
+              resolve();
+            };
+            const onState = () => {
+              if (this.context.state === "running" || !valid()) done();
+            };
+            this.wake = done;
+            this.context.addEventListener("statechange", onState);
+            if (this.context.state === "running" || !valid()) done();
+          });
+          continue;
+        }
         // Do not advance the synth far ahead of playback. Sleeping in a worker
         // is unnecessary: the browser's audio clock is the only timing source.
-        if (
-          this.nextTime - this.context.currentTime >= lead ||
-          this.context.state !== "running"
-        ) {
+        if (this.nextTime - this.context.currentTime >= lead) {
           await new Promise((resolve) => setTimeout(resolve, 35));
           continue;
         }

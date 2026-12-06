@@ -249,7 +249,10 @@
     musicUnlocked = false,
     bankAttempted = false,
     bankLoading = false,
-    bankRequest = 0;
+    bankRequest = 0,
+    windowFocused = typeof document.hasFocus !== "function" ||
+      document.hasFocus();
+  const isFocused = () => windowFocused && !document.hidden;
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   let iosAudio = null;
@@ -279,7 +282,10 @@
     return "data:audio/wav;base64," + btoa(s);
   }
   function primeIOSAudio() {
-    if (!isIOS || mode === "quit" || (!settings.music && !settings.sound)) return;
+    if (
+      !isIOS || !isFocused() || mode === "quit" ||
+      (!settings.music && !settings.sound)
+    ) return;
     if (!iosAudio) {
       iosAudio = document.createElement("audio");
       iosAudio.setAttribute("playsinline", "");
@@ -292,8 +298,27 @@
   }
   function syncIOSAudio() {
     if (!iosAudio) return;
-    if (document.hidden || mode === "quit" || (!settings.music && !settings.sound)) {
+    if (
+      !isFocused() || mode === "quit" || (!settings.music && !settings.sound)
+    ) {
       if (!iosAudio.paused) iosAudio.pause();
+    }
+  }
+  function syncAudioFocus() {
+    if (!isFocused()) {
+      if (soundCtx && soundCtx.state === "running") {
+        soundCtx.suspend().catch(() => {});
+      }
+      syncIOSAudio();
+      return;
+    }
+    if (musicUnlocked && soundCtx) {
+      if (soundCtx.state !== "running") {
+        soundCtx.resume().catch(() => {});
+      } else {
+        tryMusic();
+      }
+      primeIOSAudio();
     }
   }
   function ensureAudioSession() {
@@ -309,6 +334,10 @@
       soundCtx = new (window.AudioContext || window.webkitAudioContext)();
       soundCtx.addEventListener("statechange", () => {
         if (soundCtx.state === "running") {
+          if (!isFocused()) {
+            soundCtx.suspend().catch(() => {});
+            return;
+          }
           musicUnlocked = true;
           tryMusic();
           if (!bankAttempted && settings.music && mode !== "quit") {
@@ -352,7 +381,9 @@
   }
   // Original DirectSound plays effects at 0 dB (401220), except BOUNCESOUND at -10 dB (404dcc) and COLORSWITCH at -15 dB (404f5e).
   function playSound(n, vol = 1) {
-    if (!settings.sound || !musicUnlocked || !assets.has(n)) return;
+    if (!settings.sound || !musicUnlocked || !isFocused() || !assets.has(n)) {
+      return;
+    }
     let t = performance.now();
     if (t - (lastSound[n] ?? -1000) < (n === "bouncesound.wav" ? 55 : 20)) {
       return;
@@ -389,13 +420,15 @@
     music?.setEnabled(false);
   }
   function tryMusic() {
-    if (!settings.music || mode === "quit") return;
+    if (!settings.music || mode === "quit" || !isFocused()) return;
     const p = player();
     p.setVolume(settings.music / 100);
     p.setEnabled(true);
   }
   function unlockAudio() {
+    if (!document.hidden) windowFocused = true;
     musicUnlocked = true;
+    if (!isFocused()) return;
     primeIOSAudio();
     try {
       let ac = audioContext();
@@ -2075,21 +2108,26 @@
     }
   });
   addEventListener("blur", () => {
+    windowFocused = false;
     heldThrust.clear();
     keys = 0;
     clearTouches();
     syncStartInput();
+    syncAudioFocus();
+  });
+  addEventListener("focus", () => {
+    windowFocused = true;
+    syncAudioFocus();
   });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       if (mode === "game" && core?.get_status() === 0) pause();
-      syncIOSAudio();
-    } else {
-      if (soundCtx && soundCtx.state !== "running") {
-        soundCtx.resume().catch(() => {});
-      }
-      primeIOSAudio();
+    } else if (
+      typeof document.hasFocus !== "function" || document.hasFocus()
+    ) {
+      windowFocused = true;
     }
+    syncAudioFocus();
   });
   for (const name of [
     "pointerdown",
