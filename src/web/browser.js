@@ -549,6 +549,11 @@
       backdrop(sc, b, x, y);
       return;
     }
+    if (lastRoom <= 3 && range(t, 101, 103)) {
+      tile(sc, 83, x * 33, y * 30);
+    } else {
+      backdrop(sc, b, x, y);
+    }
     tile(sc, t, x * 33, y * 30);
   }
   // Bitmap font from the original atlas (402320, 402520). The original M/W
