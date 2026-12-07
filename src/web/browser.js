@@ -247,6 +247,9 @@
   const isFocused = () => windowFocused && !document.hidden;
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isStandalone = navigator.standalone === true ||
+    (typeof matchMedia === "function" &&
+      matchMedia("(display-mode: standalone)").matches);
   const isTV =
     /web0s|webos|smarttv|tizen|netcast|viera|bravia|hbbtv|googletv|appletv|aft[a-z]/i
       .test(navigator.userAgent) ||
@@ -1033,8 +1036,12 @@
     );
     row("back to main menu", xx, yy + 20 * j++, 8);
   }
-  function fullscreenEl() {
+  function nativeFullscreenEl() {
     return document.fullscreenElement || document.webkitFullscreenElement ||
+      null;
+  }
+  function fullscreenEl() {
+    return nativeFullscreenEl() ||
       (stage.classList.contains("ios-fullscreen") ? stage : null);
   }
   function resizeViewport() {
@@ -1492,31 +1499,57 @@
     dirty = true;
   }
   async function fullscreen() {
-    cvs.focus({ preventScroll: true });
-    if (isIOS) {
-      stage.classList.toggle("ios-fullscreen");
-      onFullscreenChange();
-      return;
-    }
-    try {
-      if (fullscreenEl()) {
+    const enterFallback = () => {
+      if (!nativeFullscreenEl() && !stage.classList.contains("ios-fullscreen")) {
+        stage.classList.add("ios-fullscreen");
+        onFullscreenChange();
+      }
+    };
+    const native = nativeFullscreenEl();
+    if (native) {
+      stage.classList.remove("ios-fullscreen");
+      try {
         if (document.exitFullscreen) await document.exitFullscreen();
         else if (document.webkitExitFullscreen) {
           await document.webkitExitFullscreen();
         }
-      } else if (stage.requestFullscreen) {
+      } catch (e) {
+        console.warn("Exit fullscreen failed:", e.message);
+      }
+      cvs.focus({ preventScroll: true });
+      return;
+    }
+    if (stage.classList.contains("ios-fullscreen")) {
+      stage.classList.remove("ios-fullscreen");
+      onFullscreenChange();
+      return;
+    }
+    if (isIOS && isStandalone) {
+      enterFallback();
+      return;
+    }
+    try {
+      const canStd = typeof stage.requestFullscreen === "function" &&
+        document.fullscreenEnabled !== false;
+      const canWebkit = typeof stage.webkitRequestFullscreen === "function" &&
+        document.webkitFullscreenEnabled !== false;
+      if (canStd) {
         await stage.requestFullscreen();
-      } else if (stage.webkitRequestFullscreen) {
-        if (typeof Element !== "undefined" && Element.ALLOW_KEYBOARD_INPUT) {
-          await stage.webkitRequestFullscreen(Element.ALLOW_KEYBOARD_INPUT);
+        if (!nativeFullscreenEl()) enterFallback();
+      } else if (canWebkit) {
+        const res = stage.webkitRequestFullscreen();
+        if (res && typeof res.then === "function") {
+          await res;
+          if (!nativeFullscreenEl()) enterFallback();
         } else {
-          await stage.webkitRequestFullscreen();
+          setTimeout(enterFallback, 200);
         }
       } else {
-        throw Error("This browser does not support element fullscreen.");
+        enterFallback();
       }
     } catch (e) {
       console.warn("Fullscreen unavailable:", e.message);
+      enterFallback();
     }
     cvs.focus({ preventScroll: true });
   }
@@ -1525,6 +1558,7 @@
     fullscreen();
   };
   function onFullscreenChange() {
+    if (nativeFullscreenEl()) stage.classList.remove("ios-fullscreen");
     $("fullscreen").textContent = fullscreenEl()
       ? "Exit fullscreen"
       : "Fullscreen";
@@ -1948,8 +1982,18 @@
         menuTap(h, p, finger);
       }
     }
-    cvs.focus({ preventScroll: true });
+    if (!finger) cvs.focus({ preventScroll: true });
   });
+  for (const name of ["touchstart", "touchmove"]) {
+    stage.addEventListener(name, (e) => {
+      e.preventDefault();
+    }, { passive: false });
+  }
+  for (const name of ["contextmenu", "selectstart"]) {
+    stage.addEventListener(name, (e) => {
+      e.preventDefault();
+    });
+  }
   for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
     cvs.addEventListener(name, endTouch);
   }

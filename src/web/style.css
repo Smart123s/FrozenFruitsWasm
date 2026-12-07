@@ -53,6 +53,11 @@ select:focus-visible {
   background: black;
   overflow: hidden;
   box-shadow: 0 6px 36px #0009;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 canvas {
   display: block;
@@ -64,6 +69,7 @@ canvas {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 .stage:fullscreen,
 .stage:-webkit-full-screen,
@@ -71,8 +77,8 @@ canvas {
   position: fixed;
   inset: 0;
   z-index: 9999;
-  width: 100vw!important;
-  height: 100dvh!important;
+  width: 100%!important;
+  height: 100%!important;
   max-width: none;
   max-height: none;
   aspect-ratio: auto;
@@ -81,6 +87,10 @@ canvas {
   border: 0;
   box-shadow: none;
   background: #000;
+}
+.stage.ios-fullscreen {
+  width: 100vw!important;
+  height: 100dvh!important;
 }
 .stage:fullscreen canvas,
 .stage:-webkit-full-screen canvas,
