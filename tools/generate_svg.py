@@ -90,17 +90,9 @@ def star_poly(cx, cy, r_out, r_in, rot_deg=0):
 
 def candy_body(edge=""):
     # Exact OG 1-band-per-tile seamless 45° rose/white diagonal stripes (period = 33x30!)
-    # Diagonal band runs from bottom-left (0,30) to top-right (33,0), wrapping cleanly at all 4 edges!
-    stripes = (
-        '<rect width="33" height="30" fill="#7c283e"/>'
-        # Soft shaded rose/maroon band transitions wrapping cleanly across (0,0) and (33,30)
-        '<polygon points="-33,30 -11,30 22,0 0,0" fill="url(#candy-band)"/>'
-        '<polygon points="0,30 22,30 55,0 33,0" fill="url(#candy-band)"/>'
-        '<polygon points="33,30 55,30 88,0 66,0" fill="url(#candy-band)"/>'
-        # Crisp white-pink center highlight stripe (exact 33x30 periodic repeat)
-        '<polygon points="-29,30 -15,30 18,0 4,0" fill="#f8e6ea"/>'
-        '<polygon points="4,30 18,30 51,0 37,0" fill="#f8e6ea"/>'
-    )
+    # Uses a single perpendicular userSpaceOnUse repeating gradient so both the purple shade
+    # and the white band wrap across all 4 tile edges with ZERO color/brightness jump!
+    stripes = '<rect width="33" height="30" fill="url(#candy-band)"/>'
     if edge == "T":
         stripes += '<rect x="0" y="0" width="33" height="2" fill="#0c0408"/>'
     elif edge == "B":
@@ -192,7 +184,11 @@ def build_tilemap(game_num: int) -> str:
         '<svg xmlns="http://www.w3.org/2000/svg" width="463" height="449" viewBox="0 0 463 449">',
         "<defs>",
         '<clipPath id="wood-clip"><rect x="2.5" y="2.5" width="28" height="25"/></clipPath>',
-        '<linearGradient id="candy-band" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#f2d6dc"/><stop offset="22%" stop-color="#b86c82"/><stop offset="58%" stop-color="#7c283e"/><stop offset="85%" stop-color="#4e1424"/><stop offset="100%" stop-color="#e8c8d0"/></linearGradient>',
+        '<linearGradient id="candy-band" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="14.9321" y2="16.4253" spreadMethod="repeat">'
+        '<stop offset="0%" stop-color="#56182a"/><stop offset="22%" stop-color="#802c44"/>'
+        '<stop offset="44%" stop-color="#bc7288"/><stop offset="52%" stop-color="#f8e6ea"/>'
+        '<stop offset="86%" stop-color="#f8e6ea"/><stop offset="93%" stop-color="#96425a"/>'
+        '<stop offset="100%" stop-color="#56182a"/></linearGradient>',
         '<linearGradient id="rainbow" x1="0" y1="0" x2="0" y2="1">'
         '<stop offset="0%" stop-color="#fff048"/><stop offset="22%" stop-color="#ff80c8"/>'
         '<stop offset="45%" stop-color="#b878ff"/><stop offset="70%" stop-color="#58dcff"/>'
@@ -794,52 +790,52 @@ def build_tilemap(game_num: int) -> str:
         parts.append('<text x="238" y="378" font-family="Arial,sans-serif" font-weight="700" font-size="13" fill="#fff030">Sequel to Frozen Fruits out now!</text>')
         parts.append('<text x="132" y="408" font-family="Arial,sans-serif" font-weight="700" font-size="13" fill="#fff030">Visit www.blueskied.com for info</text>')
 
-    # Smooth bold vector font matching OG chunky #ef7300 weight & proportions (rendered dynamically up to 8x!)
+    # Smooth bold vector font matching OG chunky #ef7300 weight & exact y=0..10 baseline alignment
     glyph_order = "abcdefghijklmnopqrstuvwxyz0123456789-.,%()MW"
     for i, ch in enumerate(glyph_order):
         gx = i * 10
         if ch == "-":
             parts.append(
                 f'<svg x="{gx}" y="420" width="10" height="14" viewBox="0 0 10 14">'
-                '<rect x="1.8" y="4.8" width="6.4" height="2.4" rx="0.4" fill="#ef7300"/>'
+                '<rect x="1.8" y="4.3" width="6.4" height="2.4" rx="0.4" fill="#ef7300"/>'
                 "</svg>"
             )
         elif ch == "%":
             parts.append(
                 f'<svg x="{gx}" y="420" width="10" height="14" viewBox="0 0 10 14">'
-                '<circle cx="2.8" cy="4.2" r="1.45" fill="none" stroke="#ef7300" stroke-width="1.55"/>'
-                '<circle cx="7.2" cy="9.8" r="1.45" fill="none" stroke="#ef7300" stroke-width="1.55"/>'
-                '<line x1="7.7" y1="2.7" x2="2.3" y2="11.3" stroke="#ef7300" stroke-width="1.65" stroke-linecap="round"/>'
+                '<circle cx="2.8" cy="3.2" r="1.45" fill="none" stroke="#ef7300" stroke-width="1.55"/>'
+                '<circle cx="7.2" cy="8.8" r="1.45" fill="none" stroke="#ef7300" stroke-width="1.55"/>'
+                '<line x1="7.7" y1="1.7" x2="2.3" y2="10.3" stroke="#ef7300" stroke-width="1.65" stroke-linecap="round"/>'
                 "</svg>"
             )
         elif ch in ("m", "w"):
             parts.append(
                 f'<svg x="{gx}" y="420" width="10" height="14" viewBox="0 0 10 14">'
-                f'<text x="0.3" y="11.2" font-family="Verdana,Arial,sans-serif" font-weight="900" font-size="11.6" fill="#ef7300" stroke="#ef7300" stroke-width="0.45" paint-order="stroke" textLength="14" lengthAdjust="spacingAndGlyphs">{ch}</text>'
+                f'<text x="0.3" y="9.8" font-family="Verdana,Arial,sans-serif" font-weight="900" font-size="12.0" fill="#ef7300" stroke="#ef7300" stroke-width="0.45" paint-order="stroke" textLength="14" lengthAdjust="spacingAndGlyphs">{ch}</text>'
                 "</svg>"
             )
         elif ch in ("M", "W"):
             lc = ch.lower()
             parts.append(
                 f'<svg x="{gx}" y="420" width="10" height="14" viewBox="0 0 10 14">'
-                f'<text x="-9.7" y="11.2" font-family="Verdana,Arial,sans-serif" font-weight="900" font-size="11.6" fill="#ef7300" stroke="#ef7300" stroke-width="0.45" paint-order="stroke" textLength="14" lengthAdjust="spacingAndGlyphs">{lc}</text>'
+                f'<text x="-9.7" y="9.8" font-family="Verdana,Arial,sans-serif" font-weight="900" font-size="12.0" fill="#ef7300" stroke="#ef7300" stroke-width="0.45" paint-order="stroke" textLength="14" lengthAdjust="spacingAndGlyphs">{lc}</text>'
                 "</svg>"
             )
         else:
             parts.append(
                 f'<svg x="{gx}" y="420" width="10" height="14" viewBox="0 0 10 14">'
-                f'<text x="5" y="11.2" text-anchor="middle" font-family="Verdana,Arial,sans-serif" font-weight="900" font-size="11.6" fill="#ef7300" stroke="#ef7300" stroke-width="0.45" paint-order="stroke">{ch}</text>'
+                f'<text x="5" y="9.8" text-anchor="middle" font-family="Verdana,Arial,sans-serif" font-weight="900" font-size="12.0" fill="#ef7300" stroke="#ef7300" stroke-width="0.45" paint-order="stroke">{ch}</text>'
                 "</svg>"
             )
     # Bar tiles B (440,420) and C (450,420)
     parts.append('<rect x="440" y="420" width="10" height="14" fill="#31217b"/>')
     parts.append('<rect x="450" y="420" width="10" height="14" fill="#395a18"/>')
 
-    # Row y=434: B (0..10), HUD star (10..30, 20x14)
+    # Row y=434: B (0..10), HUD star (10..30, 20x14 — vertically centered inside the 16px HUD bar)
     parts.append('<rect x="0" y="434" width="10" height="14" fill="url(#stripe-122)"/>')
     parts.append(
         f'<svg x="10" y="434" width="20" height="14" viewBox="0 0 20 14">'
-        f'<polygon points="{star_poly(10, 7, 6.5, 2.8)}" fill="url(#star-g)" stroke="#101010" stroke-width="1"/>'
+        f'<polygon points="{star_poly(10, 8.2, 5.9, 2.55)}" fill="url(#star-g)" stroke="#101010" stroke-width="1" stroke-linejoin="round"/>'
         "</svg>"
     )
     parts.append("</svg>")
