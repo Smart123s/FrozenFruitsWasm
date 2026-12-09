@@ -32,7 +32,7 @@ typedef struct {
 static Enemy e[MAXE];
 static Particle p[160];
 static int ec, pc, room, hub, retx, rety, colour, bomb, fruits, status, events,
-    background, ice, telecd, invuln, practice, saveflag;
+    background, ice, invuln, practice, saveflag;
 /* Original 407080: 3=wait for release, 2=wait for press,
    1=wait for release, 0=running. All fresh loads start in state 3. */
 static int startwait;
@@ -150,7 +150,6 @@ static void load(int r, int sx, int sy) {
   bombcolour = 0;
   bombclock = 0;
   fruits = 0;
-  telecd = 0;
   invuln = 0;
   oldswitch = -1;
   clockt = 0;
@@ -259,6 +258,18 @@ static void enter(int n) {
   practice = 0;
   load(n + 5, -1, -1);
 }
+/* The originals sample the ball's centre after resolving tile impacts. */
+static void teleport(int tile) {
+  if (!between(tile, 46, 50))
+    return;
+  for (int i = 0; i < N; i++)
+    if (map[i] == tile + 5) {
+      x = prev_x = i % W * TW + 17.f;
+      y = prev_y = i / W * TH + 14.f;
+      events |= 64;
+      return;
+    }
+}
 /* Interactive tiles remain solid for the impact, matching the original bounce
  * model. */
 static int contact(int tx, int ty) {
@@ -304,19 +315,6 @@ static int contact(int tx, int ty) {
     ice = 1;
     hitice = 1;
     return 1;
-  }
-  if (between(t, 46, 50) && telecd == 0) {
-    for (int j = 0; j < N; j++)
-      if (map[j] == t + 5) {
-        x = prev_x = j % W * TW + 17.f;
-        y = prev_y = j / W * TH + 14.f;
-        vx = 0;
-        vy = 1;
-        ice = 0;
-        telecd = 45;
-        events |= 64;
-        return 2;
-      }
   }
   if (t == 101 || t == 102) {
     int n = tubeid(tx, ty);
@@ -776,8 +774,6 @@ EXPORT void tick(int keys, float dt) {
   clockt += dt;
   if (invuln > 0)
     invuln--;
-  if (telecd > 0)
-    telecd--;
   if (bomb && status == 0) {
     bombclock += dt;
     while (bombclock >= .015f) {
@@ -905,10 +901,12 @@ EXPORT void tick(int keys, float dt) {
       iceSpeed = speed;
   }
   int tx = fl(x / TW), ty = fl(y / TH);
-  if (get(tx, ty) == 81)
+  int centre = get(tx, ty);
+  if (centre == 81)
     vy = -1;
-  if (get(tx, ty) == 82)
+  if (centre == 82)
     vy = 1;
+  teleport(centre);
   if (oldswitch >= 0 && ab((oldswitch % W) * TW + 16 - x) > 36)
     oldswitch = -1;
   else if (oldswitch >= 0 && ab((oldswitch / W) * TH + 15 - y) > 36)

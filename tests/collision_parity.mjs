@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const root = new URL("../", import.meta.url);
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "frozen-collisions-"));
+const out = path.join(tmp, "test.wasm");
+try {
+  execFileSync(process.env.CLANG || "clang", [
+    "--target=wasm32", "-O3", "-nostdlib", "-fno-builtin",
+    "-Wl,--no-entry", "-Wl,--export-all",
+    "-Wl,--initial-memory=262144", "-Wl,--max-memory=262144",
+    "-o", out, "tests/collision_harness.c",
+  ], { cwd: root });
+  const { instance } = await WebAssembly.instantiate(fs.readFileSync(out));
+  const c = instance.exports;
+  const levels = new Uint8Array(c.memory.buffer, c.level_buffer(), 39 * 481);
+  const off = 13 * 481;
+  function fixture(tiles) {
+    levels.fill(34, off, off + 480);
+    levels[off + 3 * 24 + 3] = 22;
+    for (const [x, y, tile] of tiles) levels[off + y * 24 + x] = tile;
+    c.practice_room(1);
+    c.get_events();
+  }
+
+  const portals = [[10, 10, 46], [18, 5, 51], [19, 5, 47], [17, 9, 52]];
+  fixture(portals);
+  c.test_ball(325, 315, 100, -1, 0, 0);
+  c.tick(0, 0);
+  assert.equal(c.get_x(), 325, "grazing a portal does not enter it");
+  assert.equal(c.get_events() & 64, 0);
+
+  for (const [ice, bomb] of [[1, 0], [0, 1]]) {
+    fixture(portals);
+    c.test_ball(345, 315, 100, -1, ice, bomb);
+    c.tick(0, 0);
+    assert.deepEqual([c.get_x(), c.get_y()], [611, 164]);
+    assert.equal(c.get_vx(), 100);
+    assert.ok(c.get_vy() < 0);
+    assert.equal(c.get_ice(), ice);
+    assert.equal(c.get_bomb(), bomb);
+    assert.ok(c.get_events() & 64);
+  }
+
+  fixture(portals);
+  c.test_ball(345, 315, 200, 1, 0, 0);
+  c.tick(0, 0);
+  c.get_events();
+  for (let i = 0; i < 12 && c.get_y() < 200; i++) c.tick(0, 1 / 120);
+  assert.deepEqual([c.get_x(), c.get_y()], [578, 284], "nearby portals can be chained");
+  assert.ok(c.get_events() & 64);
+
+  console.log("PASS: original ball collision behavior");
+} finally {
+  fs.rmSync(out, { force: true });
+  fs.rmdirSync(tmp);
+}

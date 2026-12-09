@@ -138,7 +138,7 @@ assert.equal(c.get_map(11 * 24 + 10), 34);
 tick(100);
 assert.equal(c.get_fruits(), 0);
 fixture([[10, 10, 35], [10, 11, 46], [18, 5, 51], [3, 3, 22]]);
-tick(35);
+for (let i = 0; i < 60 && c.get_x() < 550; i++) tick(1);
 assert.ok(c.get_x() > 550, "teleport reaches its matching exit");
 assert.ok(c.get_events() & 64, "paired teleporter emits woosh");
 fixture([[10, 10, 35], [10, 11, 14], [3, 3, 22]]);

@@ -69,6 +69,7 @@ jobs:
           python tests/soundfont_cache.py
           python tests/source_layout.py
           node tests/core_smoke.mjs
+          node tests/collision_parity.mjs
           node tests/tube_returns.mjs
           node tests/slopgs_parity.mjs dist/site/assets/gm.dls
 
