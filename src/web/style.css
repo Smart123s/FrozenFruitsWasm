@@ -15,7 +15,9 @@ body {
   padding: 12px;
 }
 #shell {
-  width: min(96vw,960px);
+  --panel-w: 300px;
+  --panel-gap: 16px;
+  width: min(100%,960px);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -112,9 +114,6 @@ canvas {
   place-items: center;
   background: #101411;
 }
-.touch-hint {
-  display: none;
-}
 .hint {
   margin: 0;
   color: #a7bba8;
@@ -130,11 +129,6 @@ canvas {
 [hidden] {
   display: none!important;
 }
-@media (any-pointer:coarse) {
-  .touch-hint {
-    display: block;
-  }
-}
 @media (max-width:600px) {
   body {
     padding: 4px;
@@ -143,6 +137,303 @@ canvas {
     font-size: 10px;
   }
 }
+
+/* ---- Layout with the controls side panel ---- */
+body.controls-open #shell {
+  width: min(100%, calc(960px + var(--panel-w) + var(--panel-gap)));
+}
+.play {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+  gap: var(--panel-gap);
+}
+.play > .stage {
+  flex: 0 1 auto;
+  align-self: flex-start;
+}
+body.controls-open .play > .stage {
+  width: min(calc(100% - var(--panel-w) - var(--panel-gap)), calc((100dvh - 105px)*4/3));
+}
+.controls-toggle[aria-expanded="true"] {
+  background: #33503a;
+  border-color: #a8cf82;
+}
+
+/* ---- Controls panel ---- */
+.controls {
+  position: relative;
+  flex: 0 0 var(--panel-w);
+  min-height: 260px;
+}
+.controls-inner {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  overflow-y: auto;
+  background: #18191b;
+  border: 1px solid #2b2d30;
+  border-radius: 8px;
+}
+.controls-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.controls-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #e6e7e8;
+}
+.controls-close {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  line-height: 1;
+  border-radius: 6px;
+  background: transparent;
+  border-color: transparent;
+  color: #9b9fa4;
+}
+.controls-close:hover {
+  background: #26282b;
+  color: #fff;
+}
+.controls-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2px;
+  padding: 3px;
+  border-radius: 6px;
+  background: #111214;
+  border: 1px solid #2b2d30;
+}
+.controls-tab {
+  position: relative;
+  padding: 6px 2px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #9b9fa4;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.controls-tab:hover {
+  color: #e6e7e8;
+}
+.controls-tab[aria-selected="true"] {
+  background: #303236;
+  color: #fff;
+}
+.controls-tab.live::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #e6e7e8;
+}
+.controls-note {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: #e6e7e8;
+  background: #222427;
+  border: 0;
+}
+.controls-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.controls-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.controls-table tr + tr {
+  border-top: 1px solid #232528;
+}
+.controls-table th {
+  padding: 8px 8px 8px 0;
+  text-align: left;
+  font-weight: 500;
+  color: #9b9fa4;
+  white-space: nowrap;
+}
+.controls-table td {
+  padding: 6px 0;
+  text-align: right;
+  color: #e6e7e8;
+}
+.controls-table td > * + * {
+  margin-left: 4px;
+}
+.or {
+  font-size: 11px;
+  color: #7b7f84;
+}
+
+/* Keycaps */
+kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  font: 600 12px/1 ui-monospace, "SF Mono", Consolas, monospace;
+  color: #e6e7e8;
+  background: #26282b;
+  border: 1px solid #3a3d41;
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  vertical-align: middle;
+}
+kbd.wide {
+  min-width: 44px;
+  font-family: system-ui, sans-serif;
+  font-size: 11px;
+}
+
+/* Controller buttons */
+.pad {
+  display: inline-grid;
+  place-items: center;
+  height: 26px;
+  font-weight: 700;
+  font-size: 11px;
+  color: #e6e7e8;
+  vertical-align: middle;
+}
+.pad-face {
+  width: 26px;
+  border-radius: 50%;
+  font-size: 12px;
+  background: transparent;
+  border: 2px solid currentColor;
+}
+.pad-a { color: #c9ccd0; }
+.pad-b { color: #c9ccd0; }
+.pad-x { color: #c9ccd0; }
+.pad-y { color: #c9ccd0; }
+.pad-bumper {
+  min-width: 38px;
+  padding: 0 8px;
+  border-radius: 8px 8px 4px 4px;
+  background: #26282b;
+  border: 1px solid #3a3d41;
+}
+.pad-trigger {
+  min-width: 34px;
+  padding: 0 8px;
+  border-radius: 10px 10px 4px 4px;
+  height: 30px;
+  background: #26282b;
+  border: 1px solid #3a3d41;
+}
+.pad-pill {
+  padding: 0 10px;
+  border-radius: 999px;
+  background: #26282b;
+  border: 1px solid #3a3d41;
+  font-weight: 600;
+}
+
+/* TV remote buttons */
+.remote {
+  display: inline-grid;
+  place-items: center;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #e6e7e8;
+  background: #26282b;
+  border: 1px solid #3a3d41;
+  vertical-align: middle;
+}
+.remote-ok {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 50%;
+}
+.remote-arrows {
+  letter-spacing: 0.25em;
+}
+.remote-red {
+  width: 26px;
+  padding: 0;
+  border-radius: 4px;
+  background: #d8352a;
+  border-color: #d8352a;
+}
+
+/* Touch zone diagram */
+.touch-map {
+  display: grid;
+  grid-template-columns: 22% 1fr 22%;
+  grid-template-rows: 18% 1fr;
+  gap: 3px;
+  aspect-ratio: 4 / 3;
+  padding: 3px;
+  border-radius: 6px;
+  background: #0e0f10;
+  border: 1px solid #2b2d30;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+}
+.tz {
+  display: grid;
+  place-content: center;
+  gap: 2px;
+  border-radius: 4px;
+  color: #e6e7e8;
+}
+.tz span {
+  font-size: 14px;
+}
+.tz-left { grid-row: 1 / 3; grid-column: 1; background: #2a2c30; }
+.tz-right { grid-row: 1 / 3; grid-column: 3; background: #2a2c30; }
+.tz-pause { grid-row: 1; grid-column: 2; background: #34363a; }
+.tz-center { grid-row: 2; grid-column: 2; background: #222428; }
+
+/* Narrow screens: panel goes below the game */
+@media (max-width: 899px) {
+  body.controls-open #shell {
+    width: min(100%, 960px);
+  }
+  .play {
+    flex-direction: column;
+    align-items: center;
+  }
+  body.controls-open .play > .stage {
+    width: min(100%, calc((100dvh - 105px)*4/3));
+  }
+  .controls {
+    flex: none;
+    width: min(100%, 480px);
+    min-height: 0;
+  }
+  .controls-inner {
+    position: static;
+  }
+}
+
 .save-svg-defs {
   position: absolute;
   width: 0;

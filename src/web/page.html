@@ -30,7 +30,10 @@
                 <option value="hub3">Hub 3</option>
                 <option value="hub4">Hub 4</option>
             </select>
+            <button type="button" id="controls-toggle" class="controls-toggle" aria-controls="controls-panel"
+                aria-expanded="false">Controls</button>
         </div>
+        <div class="play">
         <div class="stage" id="stage">
             <canvas id="game" tabindex="0" aria-label="Frozen Fruits game"></canvas>
             <div class="loading" id="loading">Loading native WASM...</div>
@@ -80,16 +83,109 @@
                 </div>
             </div>
         </div>
-        <p class="hint">Keyboard: Arrows: move / menu &middot; Space / Shift / Up: start / speed &middot; Enter:
-            select &middot; Esc / Back / P: pause &middot; F: fullscreen &middot; O: textures &middot; Scale: &larr; /
-            &rarr; in menus</p>
-        <p class="hint touch-hint">Touch: hold left / right edges to steer, center to start or speed up, top center to
-            pause. In menus tap a choice or the left / right part of a setting to decrease / increase.</p>
-        <p class="hint" id="gamepad-hint" hidden>Controller: D-pad / Left Stick: steer &amp; menu &middot; A:
-            start / thrust &middot; LB / RB: game speed &middot; LT / RT: zoom &middot; Menu: pause &middot; B: back
-            &middot; X / Y: textures &middot; View: fullscreen</p>
-        <p class="hint" id="tv-hint" hidden>TV remote: Arrows: steer &amp; menu &middot; OK / Play: start / speed
-            &middot; Back / Stop / Red: pause</p>
+        <aside class="controls" id="controls-panel" aria-labelledby="controls-title" hidden>
+            <div class="controls-inner">
+                <div class="controls-head">
+                    <h2 class="controls-title" id="controls-title">Controls</h2>
+                    <button type="button" class="controls-close" id="controls-close"
+                        aria-label="Hide controls">&times;</button>
+                </div>
+                <div class="controls-tabs" role="tablist" aria-label="Input device">
+                    <button type="button" role="tab" class="controls-tab" id="ctab-keyboard" data-scheme="keyboard"
+                        aria-controls="cpanel-keyboard" aria-selected="true">Keyboard</button>
+                    <button type="button" role="tab" class="controls-tab" id="ctab-pad" data-scheme="pad"
+                        aria-controls="cpanel-pad" aria-selected="false">Controller</button>
+                    <button type="button" role="tab" class="controls-tab" id="ctab-touch" data-scheme="touch"
+                        aria-controls="cpanel-touch" aria-selected="false">Touch</button>
+                    <button type="button" role="tab" class="controls-tab" id="ctab-tv" data-scheme="tv"
+                        aria-controls="cpanel-tv" aria-selected="false">TV</button>
+                </div>
+
+                <section class="controls-pane" id="cpanel-keyboard" role="tabpanel" aria-labelledby="ctab-keyboard">
+                    <table class="controls-table">
+                        <tbody>
+                            <tr><th scope="row">Steer</th>
+                                <td><kbd>&larr;</kbd><kbd>&rarr;</kbd><span class="or">or</span><kbd>A</kbd><kbd>D</kbd></td></tr>
+                            <tr><th scope="row">Start / speed up</th>
+                                <td><kbd class="wide">Space</kbd><kbd class="wide">Shift</kbd><kbd>&uarr;</kbd></td></tr>
+                            <tr><th scope="row">Pause</th>
+                                <td><kbd class="wide">Esc</kbd><kbd>P</kbd></td></tr>
+                            <tr><th scope="row">Menu up / down</th>
+                                <td><kbd>&uarr;</kbd><kbd>&darr;</kbd></td></tr>
+                            <tr><th scope="row">Change setting</th>
+                                <td><kbd>&larr;</kbd><kbd>&rarr;</kbd></td></tr>
+                            <tr><th scope="row">Select</th>
+                                <td><kbd class="wide">Enter</kbd><kbd class="wide">Space</kbd></td></tr>
+                            <tr><th scope="row">Fullscreen</th>
+                                <td><kbd>F</kbd></td></tr>
+                            <tr><th scope="row">Textures</th>
+                                <td><kbd>O</kbd></td></tr>
+                        </tbody>
+                    </table>
+                </section>
+
+                <section class="controls-pane" id="cpanel-pad" role="tabpanel" aria-labelledby="ctab-pad" hidden>
+                    <p class="controls-note" id="controls-pad-note">Press any button on your controller to connect
+                        it.</p>
+                    <table class="controls-table">
+                        <tbody>
+                            <tr><th scope="row">Steer &amp; menu</th>
+                                <td><span class="pad pad-pill">D-pad</span><span class="or">or</span><span
+                                        class="pad pad-pill">L stick</span></td></tr>
+                            <tr><th scope="row">Start / thrust</th>
+                                <td><span class="pad pad-face pad-a">A</span></td></tr>
+                            <tr><th scope="row">Back</th>
+                                <td><span class="pad pad-face pad-b">B</span></td></tr>
+                            <tr><th scope="row">Pause</th>
+                                <td><span class="pad pad-pill" title="Menu">&#9776; Menu</span></td></tr>
+                            <tr><th scope="row">Game speed</th>
+                                <td><span class="pad pad-bumper">LB</span><span class="pad pad-bumper">RB</span></td></tr>
+                            <tr><th scope="row">Zoom</th>
+                                <td><span class="pad pad-trigger">LT</span><span class="pad pad-trigger">RT</span></td></tr>
+                            <tr><th scope="row">Textures</th>
+                                <td><span class="pad pad-face pad-x">X</span><span class="pad pad-face pad-y">Y</span></td></tr>
+                            <tr><th scope="row">Fullscreen</th>
+                                <td><span class="pad pad-pill" title="View">&#10697; View</span></td></tr>
+                        </tbody>
+                    </table>
+                </section>
+
+                <section class="controls-pane" id="cpanel-touch" role="tabpanel" aria-labelledby="ctab-touch" hidden>
+                    <div class="touch-map" aria-hidden="true">
+                        <div class="tz tz-left"><span>&#9664;</span>Steer</div>
+                        <div class="tz tz-pause">Pause</div>
+                        <div class="tz tz-center">Start / speed up</div>
+                        <div class="tz tz-right"><span>&#9654;</span>Steer</div>
+                    </div>
+                    <table class="controls-table">
+                        <tbody>
+                            <tr><th scope="row">Steer</th><td>Hold the left or right edge</td></tr>
+                            <tr><th scope="row">Start / speed up</th><td>Hold the center</td></tr>
+                            <tr><th scope="row">Pause</th><td>Tap the top center</td></tr>
+                            <tr><th scope="row">Menus</th><td>Tap a choice</td></tr>
+                            <tr><th scope="row">Change setting</th><td>Tap its left / right part</td></tr>
+                        </tbody>
+                    </table>
+                </section>
+
+                <section class="controls-pane" id="cpanel-tv" role="tabpanel" aria-labelledby="ctab-tv" hidden>
+                    <table class="controls-table">
+                        <tbody>
+                            <tr><th scope="row">Steer &amp; menu</th>
+                                <td><span class="remote remote-arrows">&#9664; &#9650; &#9660; &#9654;</span></td></tr>
+                            <tr><th scope="row">Start / speed up</th>
+                                <td><span class="remote remote-ok">OK</span><span class="remote">&#9654; Play</span></td></tr>
+                            <tr><th scope="row">Pause</th>
+                                <td><span class="remote">Back</span><span class="remote">&#9632; Stop</span><span
+                                        class="remote remote-red" title="Red"></span></td></tr>
+                            <tr><th scope="row">Select in menus</th>
+                                <td><span class="remote remote-ok">OK</span></td></tr>
+                        </tbody>
+                    </table>
+                </section>
+            </div>
+        </aside>
+        </div>
         <p class="hint">Original games:
             <a href="https://www.blueskied.com/Fruits_setup_1.4.1.exe" target="_blank" rel="noopener noreferrer">
                 Frozen Fruits

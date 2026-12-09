@@ -77,9 +77,11 @@ with sync_playwright() as p:
     page.wait_for_function("window.__frozenReady===true", timeout=20000)
     page.evaluate(MOCK_GAMEPAD_INIT)
 
-    # 1. Gamepad detection & dynamic hint visibility
+    # 1. Gamepad detection switches the controls panel to the controller tab
     page.wait_for_function("__frozenUI.gamepadConnected===true")
-    assert not page.locator("#gamepad-hint").is_hidden(), "Gamepad hint should show when connected"
+    assert page.get_attribute("#ctab-pad", "aria-selected") == "true", "Controller tab should be selected when connected"
+    assert not page.locator("#cpanel-pad").is_hidden(), "Controller controls should show when connected"
+    assert page.locator("#controls-pad-note").is_hidden(), "Connect note should hide when connected"
 
     # 2. Menu navigation: D-pad Down/Up and Left Stick Down/Up
     assert page.evaluate("__frozenUI.mode") == "main"

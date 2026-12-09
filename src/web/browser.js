@@ -9,8 +9,7 @@
     lastModeAttr = "",
     cursorHidden = false,
     hideCursorOnFullscreen = false,
-    lastMouseX = null,
-    lastMouseY = null;
+    lastMouse = null;
   const glr = window.FrozenRenderer
     ? window.FrozenRenderer.create(cvs, () => {
       dirty = true;
@@ -535,7 +534,50 @@
       .test(navigator.userAgent) ||
     typeof window.webOSSystem !== "undefined" ||
     typeof window.PalmSystem !== "undefined";
-  if (isTV && $("tv-hint")) $("tv-hint").hidden = false;
+  // Controls side panel: collapsible, remembers its state, and picks the tab
+  // for the detected input device until the player chooses one themselves.
+  const controlsKey = "frozen-fruits-wasm-controls-panel-v1",
+    controlsPanel = $("controls-panel"),
+    controlsToggle = $("controls-toggle"),
+    controlsTabs = [...document.querySelectorAll(".controls-tab")];
+  let controlsTabChosen = false;
+  function setControlsOpen(open, remember) {
+    if (!controlsPanel) return;
+    controlsPanel.hidden = !open;
+    document.body.classList.toggle("controls-open", open);
+    controlsToggle?.setAttribute("aria-expanded", String(open));
+    if (remember) store(controlsKey, { open });
+    dirty = true;
+  }
+  function selectControlsTab(scheme) {
+    for (const tab of controlsTabs) {
+      const on = tab.dataset.scheme === scheme;
+      tab.setAttribute("aria-selected", String(on));
+      tab.tabIndex = on ? 0 : -1;
+      const pane = $(tab.getAttribute("aria-controls"));
+      if (pane) pane.hidden = !on;
+    }
+  }
+  const coarseOnly = typeof matchMedia === "function" &&
+    matchMedia("(any-pointer: coarse)").matches &&
+    !matchMedia("(any-pointer: fine)").matches;
+  selectControlsTab(isTV ? "tv" : coarseOnly ? "touch" : "keyboard");
+  for (const tab of controlsTabs) {
+    tab.addEventListener("click", () => {
+      controlsTabChosen = true;
+      selectControlsTab(tab.dataset.scheme);
+      cvs?.focus({ preventScroll: true });
+    });
+  }
+  controlsToggle?.addEventListener("click", () => {
+    setControlsOpen(controlsPanel?.hidden ?? false, true);
+    cvs?.focus({ preventScroll: true });
+  });
+  $("controls-close")?.addEventListener("click", () => {
+    setControlsOpen(false, true);
+    cvs?.focus({ preventScroll: true });
+  });
+  setControlsOpen(read(controlsKey, null)?.open ?? innerWidth >= 900, false);
   let iosAudio = null;
   function silentWavUri() {
     const samples = 4000,
@@ -2259,8 +2301,10 @@
   function syncGamepadHint(connected) {
     if (connected === gamepadConnected) return;
     gamepadConnected = connected;
-    const hint = $("gamepad-hint");
-    if (hint) hint.hidden = !connected;
+    $("ctab-pad")?.classList.toggle("live", connected);
+    const note = $("controls-pad-note");
+    if (note) note.hidden = connected;
+    if (connected && !controlsTabChosen) selectControlsTab("pad");
   }
   function adjustMenuSetting(d) {
     if (["main", "pause", "death"].includes(mode)) {
@@ -2761,10 +2805,14 @@
   }
   document.addEventListener("pointermove", (e) => {
     if (e.pointerType && e.pointerType !== "mouse") return;
-    const moved = lastMouseX === null || e.clientX !== lastMouseX ||
-      e.clientY !== lastMouseY;
-    lastMouseX = e.clientX;
-    lastMouseY = e.clientY;
+    // Browsers send synthetic mousemoves after layout changes (such as entering
+    // fullscreen or hiding the cursor), where clientX/Y shift with the viewport
+    // but the pointer has not moved on screen. Only real motion shows it again.
+    const prev = lastMouse;
+    lastMouse = { cx: e.clientX, cy: e.clientY, sx: e.screenX, sy: e.screenY };
+    const moved = Boolean(e.movementX || e.movementY) || (prev !== null &&
+      (e.clientX !== prev.cx || e.clientY !== prev.cy) &&
+      (e.screenX !== prev.sx || e.screenY !== prev.sy));
     if (moved && cursorHidden) setCursorHidden(false);
   }, { capture: true, passive: true });
   cvs.addEventListener("pointermove", (e) => {
