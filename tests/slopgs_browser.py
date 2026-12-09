@@ -112,9 +112,9 @@ def main():
         assert stats["peak"] > 0 and stats["underruns"] == 0, stats
         assert page.evaluate("__frozenUI.track") == 2
         # Open Sound Options submenu, adjust music down to 0% (muted), then back up; no new audio while muted.
-        for _ in range(4):
+        for _ in range(5):
             page.keyboard.press("ArrowDown")
-        assert page.evaluate("__frozenUI.selection") == 5
+        assert page.evaluate("__frozenUI.selection") == 6
         page.keyboard.press("Enter")
         assert page.evaluate("__frozenUI.mode") == "sound"
         assert page.evaluate("__frozenUI.selection") == 0
@@ -150,7 +150,7 @@ def main():
         assert page.evaluate("__frozenUI.selection") == 3
         page.keyboard.press("Enter")
         assert page.evaluate("__frozenUI.mode") == "main"
-        assert page.evaluate("__frozenUI.selection") == 5
+        assert page.evaluate("__frozenUI.selection") == 6
         # Losing window focus must pause music; regaining focus must resume it.
         page.evaluate("window.dispatchEvent(new Event('blur'))")
         page.wait_for_function("__frozenUI.audio.paused")

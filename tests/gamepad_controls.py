@@ -243,7 +243,7 @@ with sync_playwright() as p:
         '__frozenUI.rumbleHistory.some(r => r.kind === "block")',
         timeout=5000,
     )
-    block_rumbles = page.evaluate("window.__mockRumbles.filter(r => r.duration === 65)")
+    block_rumbles = page.evaluate("window.__mockRumbles.filter(r => r.duration === 80)")
     assert len(block_rumbles) >= 1, "Breaking a block should trigger dual-rumble"
     assert block_rumbles[0]["type"] == "dual-rumble"
 
@@ -279,9 +279,9 @@ with sync_playwright() as p:
     page.wait_for_function("__frozenCore.get_waiting()===2")
     tap_btn(page, 9)  # Pause
     assert page.evaluate("__frozenUI.mode") == "pause"
-    for _ in range(5):
-        tap_btn(page, 13)  # -> 5 (sound options)
-    assert page.evaluate("__frozenUI.selection") == 5
+    for _ in range(6):
+        tap_btn(page, 13)  # -> 6 (sound options)
+    assert page.evaluate("__frozenUI.selection") == 6
     tap_btn(page, 0)  # A -> open sound submenu
     assert page.evaluate("__frozenUI.mode") == "sound"
     assert page.evaluate("__frozenUI.selection") == 0
@@ -303,12 +303,46 @@ with sync_playwright() as p:
     assert page.evaluate("__frozenUI.track") == (1 if track0 == 11 else track0 + 1)
     tap_btn(page, 1)  # B -> back to pause
     assert page.evaluate("__frozenUI.mode") == "pause"
-    assert page.evaluate("__frozenUI.selection") == 5
-    tap_btn(page, 13)  # -> 6 (textures)
+    assert page.evaluate("__frozenUI.selection") == 6
     tap_btn(page, 13)  # -> 7 (vibrations)
     assert page.evaluate("__frozenUI.selection") == 7
-    tap_btn(page, 0)  # A -> toggle vibrations off
+    tap_btn(page, 0)  # A -> open vibrations submenu
+    assert page.evaluate("__frozenUI.mode") == "vibration"
+    assert page.evaluate("__frozenUI.selection") == 0
+
+    # 13c. Strength row: Right/Left change every effect and preview a block break.
+    tap_btn(page, 13)  # -> 1 (strength)
+    page.evaluate("window.__mockRumbles.length = 0")
+    tap_btn(page, 15)  # D-pad Right -> 110%
+    assert page.evaluate("__frozenUI.vibrationStrength") == 110
+    preview = page.evaluate("window.__mockRumbles.slice()")
+    assert preview and preview[-1]["duration"] == 80, preview
+    assert abs(preview[-1]["strongMagnitude"] - 0.55 * 1.1) < 1e-6, preview
+    for _ in range(20):
+        tap_btn(page, 14)  # D-pad Left down to the 10% floor
+    assert page.evaluate("__frozenUI.vibrationStrength") == 10
+    # Group rows 2..5 toggle death, complete, explosions, movement.
+    tap_btn(page, 13)
+    tap_btn(page, 13)
+    tap_btn(page, 13)  # -> 4 (explosions)
+    tap_btn(page, 0)  # A -> explosions off
+    assert page.evaluate("__frozenUI.vibrationGroups.explosions") is False
+    # Reset defaults (row 6) restores strength and every group.
+    tap_btn(page, 13)
+    tap_btn(page, 13)
+    assert page.evaluate("__frozenUI.selection") == 6
+    tap_btn(page, 0)
+    assert page.evaluate("__frozenUI.vibrationStrength") == 100
+    assert set(page.evaluate("__frozenUI.vibrationGroups").values()) == {True}
+    tap_btn(page, 13)  # -> 7 (back)
+    tap_btn(page, 0)  # A -> back to pause, on the vibrations row
+    assert page.evaluate("__frozenUI.mode") == "pause"
+    assert page.evaluate("__frozenUI.selection") == 7
+    tap_btn(page, 0)  # A -> reopen submenu
+    tap_btn(page, 0)  # A on row 0 -> toggle vibrations off
     assert page.evaluate("__frozenUI.vibrations") is False
+    tap_btn(page, 1)  # B -> back to pause
+    assert page.evaluate("__frozenUI.mode") == "pause"
     tap_btn(page, 1)  # B -> resume game
     assert page.evaluate("__frozenUI.mode") == "game"
 

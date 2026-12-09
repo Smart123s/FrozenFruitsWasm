@@ -53,10 +53,10 @@ with sync_playwright() as p:
     page.wait_for_function("__frozenUI.mode==='game'")
 
     # Block break with a fruit left over: one short buzz, shortened by its
-    # lighter magnitude (65 ms * sqrt(0.45)).
+    # lighter magnitude (80 ms * sqrt(0.65)).
     kinds, vib = play(page, {10: 21, 250: 35, 274: 21})
     assert "block" in kinds, kinds
-    assert 44 in vib, vib
+    assert 64 in vib, vib
     print("PASS: phone buzzes on a block break.", flush=True)
 
     # Last fruit: completion outranks the block break in the same tick.

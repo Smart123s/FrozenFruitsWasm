@@ -190,6 +190,33 @@
   settings.vibrations = savedSettings.vibrations === undefined
     ? true
     : Boolean(savedSettings.vibrations);
+  // Rumble matched to each gameplay sound, heaviest first: big thuds use
+  // the strong (low) motor, light clicks and swishes the weak (high) one.
+  const SOUND_RUMBLES = [
+    { bit: 8, kind: "death", group: "death", duration: 280, strong: 0.75, weak: 0.55, priority: 2 },
+    { bit: 16, kind: "complete", group: "complete", duration: 320, strong: 0.4, weak: 0.7, priority: 2 },
+    { bit: 4, kind: "enemy", group: "explosions", duration: 140, strong: 0.55, weak: 0.4, priority: 1 },
+    { bit: 512, kind: "flush", group: "explosions", duration: 110, strong: 0.3, weak: 0.5, priority: 1 },
+    { bit: 256, kind: "block", group: "explosions", duration: 80, strong: 0.55, weak: 0.65, priority: 1 },
+    { bit: 64, kind: "teleport", group: "movement", duration: 120, strong: 0.15, weak: 0.5, priority: 1 },
+    { bit: 1, kind: "switch", group: "movement", duration: 40, strong: 0.1, weak: 0.4, priority: 0 },
+    { bit: 128, kind: "bounce", group: "movement", duration: 35, strong: 0.2, weak: 0.45, priority: 0, phone: false },
+  ];
+  // Menu groups of the effects above, each switched on or off on its own.
+  const VIBRATION_GROUPS = ["death", "complete", "explosions", "movement"];
+  const defaultVibrationGroups = () =>
+    Object.fromEntries(VIBRATION_GROUPS.map((g) => [g, true]));
+  // One strength for every effect, in percent of the defaults above; past
+  // 100 it strengthens them until a motor runs at full power.
+  const strengthLevel = (v) =>
+    v !== null && v !== "" && Number.isFinite(Number(v))
+      ? clamp(Math.round(Number(v) / 10) * 10, 10, 200)
+      : 100;
+  settings.vibrationStrength = strengthLevel(savedSettings.vibrationStrength);
+  settings.vibrationGroups = Object.fromEntries(VIBRATION_GROUPS.map((g) => [
+    g,
+    savedSettings.vibrationGroups?.[g] !== false,
+  ]));
   delete settings.stretch;
   const WASM_SAVE_MAGIC = [0x46, 0x46, 0x57, 0x31]; // "FFW1" in Slot 5
   function persistProgress(g = activeGame) {
@@ -1110,9 +1137,18 @@
     glr.clearClip();
     return h;
   }
+  const SUBMENU_ROWS = { sound: 6, vibration: 7 };
+  const isSubmenu = (m) => m in SUBMENU_ROWS;
+  function openSubmenu(m) {
+    submenuParent = mode;
+    setMode(m, 0);
+  }
+  function closeSubmenu() {
+    setMode(submenuParent, SUBMENU_ROWS[mode]);
+  }
   function isTitleMode(m = mode) {
     return ["main", "saves", "instructions", "quit"].includes(m) ||
-      (m === "sound" && submenuParent === "main");
+      (isSubmenu(m) && submenuParent === "main");
   }
   function mainMenu() {
     panel(0, 0, 7, 7);
@@ -1126,18 +1162,12 @@
     row("manage saves", 19, 48, 2);
     row("gamespeed", 19, 68, 3, 0, "(" + settings.speed + ")", 0, 210, true);
     row("scale", 19, 88, 4, 0, "(" + settings.scale + "%)", 0, 210, true);
-    row("sound options", 19, 108, 5);
     const tv = "(" + settings.textures + ")";
-    row("textures", 19, 128, 6, 0, tv, 109 + (100 - tv.length * 10) / 2);
-    vibrationRow(19, 148);
+    row("textures", 19, 108, 5, 0, tv, 109 + (100 - tv.length * 10) / 2);
+    row("sound options", 19, 128, 6);
+    row("vibration options", 19, 148, 7);
     row("instructions", 19, 168, 8);
     row("quit game", 19, 188, 9);
-  }
-  function vibrationRow(x, y) {
-    // "(none)" when neither a controller nor the phone can rumble; the bitmap font has no "/".
-    const value = !vibrationsAvailable ? "(none)"
-      : settings.vibrations ? "(on)" : "(off)";
-    row("vibrations", x, y, 7, 0, value, x + 90 + (100 - value.length * 10) / 2);
   }
   function savesMenu() {
     panel(0, 0, 7, 7);
@@ -1147,6 +1177,32 @@
     row("export save", 19, 78, 1);
     row("reset progress", 19, 98, 2);
     row("back", 19, 138, 3);
+  }
+  // Vibration options: master switch, one strength, a switch per group.
+  const VIBRATION_RESET_ROW = 2 + VIBRATION_GROUPS.length;
+  function vibrationMenu() {
+    panel(0, 0, 7, 7);
+    label("vibration options", 19, 14);
+    label("-----------------", 19, 30);
+    const onOff = (on) => on ? "(on)" : "(off)";
+    const toggleRow = (str, y, index, value) =>
+      row(str, 19, y, index, 0, value, 109 + (100 - value.length * 10) / 2);
+    // "(none)" when neither a controller nor the phone can rumble; the bitmap font has no "/".
+    toggleRow("all", 50, 0, vibrationsAvailable ? onOff(settings.vibrations) : "(none)");
+    row("strength", 19, 70, 1, 0, "(" + settings.vibrationStrength + "%)", 0, 210, true);
+    VIBRATION_GROUPS.forEach((g, i) =>
+      toggleRow(g, 90 + 20 * i, i + 2, onOff(settings.vibrationGroups[g])));
+    row("reset defaults", 19, 90 + 20 * VIBRATION_GROUPS.length, VIBRATION_RESET_ROW);
+    row("back", 19, 110 + 20 * VIBRATION_GROUPS.length, VIBRATION_RESET_ROW + 1);
+  }
+  function vibrationMenuPause() {
+    const f = Math.min(1, (logicalW - 24) / 231, (logicalH - 12) / 210),
+      w = Math.round(231 * f),
+      h = Math.round(210 * f),
+      x = Math.round((logicalW - w) / 2),
+      y = Math.round((logicalH - h) / 2);
+    drawPanelUI(231, 210, x, y, w, h, vibrationMenu);
+    mapHitRows(x, y, w / 231, h / 210);
   }
   function soundMenuMain() {
     panel(0, 0, 7, 7);
@@ -1444,18 +1500,18 @@
       210,
       true,
     );
-    row("sound options", xx, yy + 20 * j++, 5);
     const tv = "(" + settings.textures + ")";
     row(
       "textures",
       xx,
       yy + 20 * j++,
-      6,
+      5,
       0,
       tv,
       xx + 90 + (100 - tv.length * 10) / 2,
     );
-    vibrationRow(xx, yy + 20 * j++);
+    row("sound options", xx, yy + 20 * j++, 6);
+    row("vibration options", xx, yy + 20 * j++, 7);
     row("back to main menu", xx, yy + 20 * j++, 8);
   }
   function nativeFullscreenEl() {
@@ -1553,6 +1609,8 @@
         responsiveMainMenu(footer, savesMenu);
       } else if (mode === "sound") {
         responsiveMainMenu(footer, soundMenuMain);
+      } else if (mode === "vibration") {
+        responsiveMainMenu(footer, vibrationMenu);
       } else {
         const f = Math.min(
             1,
@@ -1589,6 +1647,9 @@
           logicalH,
           soundMenuPause,
         );
+      } else if (mode === "vibration") {
+        hitOffset = hitOffsetY = 0;
+        vibrationMenuPause();
       }
     }
     glr.endFrame();
@@ -1613,18 +1674,6 @@
     const n = Math.floor(Math.random() * 100);
     return n <= 42 ? "coolfrau.wav" : n <= 85 ? "coolmann.wav" : "tschirp.wav";
   }
-  // Rumble matched to each gameplay sound, heaviest first: big thuds use
-  // the strong (low) motor, light clicks and swishes the weak (high) one.
-  const SOUND_RUMBLES = [
-    { bit: 8, kind: "death", duration: 280, strong: 0.75, weak: 0.55, priority: 2 },
-    { bit: 16, kind: "complete", duration: 320, strong: 0.4, weak: 0.7, priority: 2 },
-    { bit: 4, kind: "enemy", duration: 140, strong: 0.55, weak: 0.4, priority: 1 },
-    { bit: 512, kind: "flush", duration: 110, strong: 0.3, weak: 0.5, priority: 1 },
-    { bit: 256, kind: "block", duration: 65, strong: 0.35, weak: 0.45, priority: 1 },
-    { bit: 64, kind: "teleport", duration: 120, strong: 0.15, weak: 0.5, priority: 1 },
-    { bit: 1, kind: "switch", duration: 40, strong: 0.1, weak: 0.4, priority: 0 },
-    { bit: 128, kind: "bounce", duration: 25, strong: 0.05, weak: 0.3, priority: 0 },
-  ];
   function consume() {
     let ev = core.get_events();
     if (ev & 1) playSound("colorswitch.wav", 10 ** (-15 / 20));
@@ -1647,7 +1696,7 @@
     }
     // One rumble per tick, from the heaviest sound that played in it.
     const hit = SOUND_RUMBLES.find((r) => ev & r.bit);
-    if (hit) rumble(hit.duration, hit.strong, hit.weak, hit.priority, hit.kind);
+    if (hit) effectRumble(hit);
     if (core.get_saveflag()) save();
     if (core.get_death_ready() && mode === "game") setMode("death", 1);
   }
@@ -1719,7 +1768,7 @@
       renderAlpha = 1;
       if (isTitleMode(mode)) {
         if (updateMenuBg(dt)) dirty = true;
-        if (mode === "main" || mode === "saves" || mode === "sound") {
+        if (mode === "main" || mode === "saves" || isSubmenu(mode)) {
           updateLogo(dt);
           dirty = true;
         }
@@ -1982,6 +2031,40 @@
     updateSettings();
     render();
   }
+  // Play one effect of a group as it now feels; the strength row previews
+  // a block break.
+  const PREVIEW_KIND = {
+    death: "death",
+    complete: "complete",
+    explosions: "block",
+    movement: "teleport",
+  };
+  function previewVibration(group = "explosions") {
+    effectRumble(SOUND_RUMBLES.find((e) => e.kind === PREVIEW_KIND[group]), 9);
+  }
+  function changeStrength(d) {
+    const n = clamp(settings.vibrationStrength + d * 10, 10, 200);
+    if (n === settings.vibrationStrength) return;
+    settings.vibrationStrength = n;
+    playSound("bleep10.wav");
+    previewVibration();
+    updateSettings();
+    render();
+  }
+  function toggleVibrationGroup(g) {
+    settings.vibrationGroups[g] = !settings.vibrationGroups[g];
+    playSound("bleep10.wav");
+    if (settings.vibrationGroups[g]) previewVibration(g);
+    updateSettings();
+    render();
+  }
+  function resetVibrations() {
+    settings.vibrations = true;
+    settings.vibrationStrength = 100;
+    settings.vibrationGroups = defaultVibrationGroups();
+    updateSettings();
+    render();
+  }
   function toggleVibrations() {
     if (!vibrationsAvailable) return;
     settings.vibrations = !settings.vibrations;
@@ -1993,8 +2076,9 @@
   function activate(i = selection) {
     unlockAudio();
     const selfBleep = (["main", "pause", "death"].includes(mode) &&
-      (i === 3 || i === 4 || i === 6 || i === 7)) ||
-      (mode === "sound" && (i === 0 || i === 1));
+      (i === 3 || i === 4 || i === 5)) ||
+      (mode === "sound" && (i === 0 || i === 1)) ||
+      (mode === "vibration" && i < VIBRATION_RESET_ROW);
     if (!selfBleep) {
       playSound("bleep10.wav");
     }
@@ -2006,11 +2090,9 @@
       } else if (i === 2) setMode("saves", 0);
       else if (i === 3) changeSpeed(1);
       else if (i === 4) changeScale(1);
-      else if (i === 5) {
-        submenuParent = "main";
-        setMode("sound", 0);
-      } else if (i === 6) toggleTextures();
-      else if (i === 7) toggleVibrations();
+      else if (i === 5) toggleTextures();
+      else if (i === 6) openSubmenu("sound");
+      else if (i === 7) openSubmenu("vibration");
       else if (i === 8) setMode("instructions");
       else if (i === 9) {
         setMode("quit");
@@ -2039,7 +2121,15 @@
       if (i === 0) changeMusic(1);
       else if (i === 1) changeSound(1);
       else if (i === 2) skipMusic();
-      else if (i === 3) setMode(submenuParent, 5);
+      else if (i === 3) closeSubmenu();
+      return;
+    }
+    if (mode === "vibration") {
+      if (i === 0) toggleVibrations();
+      else if (i === 1) changeStrength(1);
+      else if (i < VIBRATION_RESET_ROW) toggleVibrationGroup(VIBRATION_GROUPS[i - 2]);
+      else if (i === VIBRATION_RESET_ROW) resetVibrations();
+      else closeSubmenu();
       return;
     }
     if (mode === "instructions" || mode === "quit") {
@@ -2058,11 +2148,9 @@
         launch();
       } else if (i === 3) changeSpeed(1);
       else if (i === 4) changeScale(1);
-      else if (i === 5) {
-        submenuParent = mode;
-        setMode("sound", 0);
-      } else if (i === 6) toggleTextures();
-      else if (i === 7) toggleVibrations();
+      else if (i === 5) toggleTextures();
+      else if (i === 6) openSubmenu("sound");
+      else if (i === 7) openSubmenu("vibration");
       else if (i === 8) {
         save();
         setMode("main");
@@ -2079,6 +2167,8 @@
         ? 3
         : mode === "sound"
         ? 3
+        : mode === "vibration"
+        ? VIBRATION_RESET_ROW + 1
         : 0;
     selection = low + (selection - low + d + hi - low + 1) % (hi - low + 1);
     playSound("bleep1.wav");
@@ -2810,7 +2900,13 @@
       supportsDualRumble(actuator) || typeof actuator?.pulse === "function"
     );
   }
-  function rumble(duration, strong, weak, priority = 1, kind = "block") {
+  function effectRumble(r, priority = r.priority) {
+    if (!settings.vibrationGroups[r.group]) return;
+    const k = settings.vibrationStrength / 100;
+    rumble(r.duration, Math.min(1, r.strong * k), Math.min(1, r.weak * k),
+      priority, r.kind, r.phone);
+  }
+  function rumble(duration, strong, weak, priority = 1, kind = "block", phone = true) {
     if (!settings.vibrations || !isFocused()) return;
     const now = performance.now();
     if (now < rumbleUntil && priority < rumblePriority) return;
@@ -2820,7 +2916,7 @@
       pads.map(padActuator).find((a) => a) || null;
     // With a controller connected, only the controller rumbles; the phone
     // stays still even when that controller has no motor.
-    if (!act && (pads.length || !phoneVibrate)) return;
+    if (!act && (pads.length || !phoneVibrate || !phone)) return;
     rumbleUntil = now + duration;
     rumblePriority = priority;
     rumbleHistory.push({ kind, duration, strong, weak });
@@ -2828,7 +2924,8 @@
     try {
       if (!act) {
         // Phone motor is on/off only, so a lighter rumble buzzes for less
-        // time; too short to feel (wall bounces) is skipped. Browsers drop
+        // time; too short to feel is skipped. Wall bounces never reach the
+        // phone: a full-power buzz on every bounce is too much. Browsers drop
         // the call until the page has had a tap, which play needs anyway.
         const ms = Math.round(duration * Math.sqrt(Math.max(strong, weak)));
         if (ms >= 15) navigator.vibrate(ms);
@@ -2875,11 +2972,16 @@
     if (["main", "pause", "death"].includes(mode)) {
       if (selection === 3) changeSpeed(d);
       else if (selection === 4) changeScale(d);
-      else if (selection === 6) toggleTextures(d);
-      else if (selection === 7) toggleVibrations();
+      else if (selection === 5) toggleTextures(d);
     } else if (mode === "sound") {
       if (selection === 0) changeMusic(d);
       else if (selection === 1) changeSound(d);
+    } else if (mode === "vibration") {
+      if (selection === 0) toggleVibrations();
+      else if (selection === 1) changeStrength(d);
+      else if (selection < VIBRATION_RESET_ROW) {
+        toggleVibrationGroup(VIBRATION_GROUPS[selection - 2]);
+      }
     }
   }
   function stepPadRepeat(name, active, dt) {
@@ -3046,7 +3148,7 @@
         else if (bEdge || menuEdge) {
           if (mode === "pause") setMode("game");
           else if (mode === "saves") setMode("main", 2);
-          else if (mode === "sound") setMode(submenuParent, 5);
+          else if (isSubmenu(mode)) closeSubmenu();
           else if (mode === "instructions" || mode === "quit") {
             setMode("main");
             tryMusic();
@@ -3257,9 +3359,9 @@
       } else if (isBackCode(code) && mode === "saves") {
         e.preventDefault();
         setMode("main", 2);
-      } else if (isBackCode(code) && mode === "sound") {
+      } else if (isBackCode(code) && isSubmenu(mode)) {
         e.preventDefault();
-        setMode(submenuParent, 5);
+        closeSubmenu();
       } else if (
         isBackCode(code) && (mode === "instructions" || mode === "quit")
       ) {
@@ -3579,6 +3681,12 @@
       },
       get vibrations() {
         return settings.vibrations;
+      },
+      get vibrationStrength() {
+        return settings.vibrationStrength;
+      },
+      get vibrationGroups() {
+        return { ...settings.vibrationGroups };
       },
       get texScale() {
         return texScale;
