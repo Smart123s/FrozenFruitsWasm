@@ -131,7 +131,24 @@ def main():
             "!__frozenUI.audio.paused&&__frozenUI.audioStats.scheduledFrames>" + str(n)
         )
         assert page.evaluate("__frozenUI.music") == 10
-        page.keyboard.press("Escape")
+        # Skip music button advances to the next track and keeps playing.
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("ArrowDown")
+        assert page.evaluate("__frozenUI.selection") == 2
+        n_skip = page.evaluate("__frozenUI.audioStats.scheduledFrames")
+        page.keyboard.press("Enter")
+        assert page.evaluate("__frozenUI.track") == 3
+        page.wait_for_function(
+            "!__frozenUI.audio.paused&&__frozenUI.audioStats.scheduledFrames>"
+            + str(n_skip)
+        )
+        # Skip through track 11 -> wraps to track 1.
+        for _ in range(9):
+            page.keyboard.press("Enter")
+        assert page.evaluate("__frozenUI.track") == 1
+        page.keyboard.press("ArrowDown")
+        assert page.evaluate("__frozenUI.selection") == 3
+        page.keyboard.press("Enter")
         assert page.evaluate("__frozenUI.mode") == "main"
         assert page.evaluate("__frozenUI.selection") == 5
         # Losing window focus must pause music; regaining focus must resume it.

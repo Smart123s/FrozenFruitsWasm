@@ -293,6 +293,11 @@ with sync_playwright() as p:
     assert page.evaluate("__frozenUI.sound") == sound0 - 10
     tap_btn(page, 15)  # D-pad Right -> restore sound
     assert page.evaluate("__frozenUI.sound") == sound0
+    track0 = page.evaluate("__frozenUI.track")
+    tap_btn(page, 13)  # -> 2 (skip music)
+    assert page.evaluate("__frozenUI.selection") == 2
+    tap_btn(page, 0)  # A -> skip music
+    assert page.evaluate("__frozenUI.track") == (1 if track0 == 11 else track0 + 1)
     tap_btn(page, 1)  # B -> back to pause
     assert page.evaluate("__frozenUI.mode") == "pause"
     assert page.evaluate("__frozenUI.selection") == 5

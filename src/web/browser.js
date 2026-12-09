@@ -1090,18 +1090,20 @@
     label("-------------", 19, 30);
     row("music", 19, 58, 0, 0, "(" + settings.music + "%)", 0, 210, true);
     row("sound", 19, 78, 1, 0, "(" + settings.sound + "%)", 0, 210, true);
-    row("back", 19, 118, 2);
+    row("skip music", 19, 98, 2);
+    row("back", 19, 138, 3);
   }
   function soundMenuPause() {
     const x = Math.round((logicalW - 231) / 2),
-      y = Math.round((logicalH - 150) / 2),
+      y = Math.round((logicalH - 180) / 2),
       xx = x + 20;
-    panel(x, y, 7, 5);
+    panel(x, y, 7, 6);
     label("sound options", xx, y + 14);
     label("-------------", xx, y + 30);
     row("music", xx, y + 54, 0, 0, "(" + settings.music + "%)", 0, 210, true);
     row("sound", xx, y + 74, 1, 0, "(" + settings.sound + "%)", 0, 210, true);
-    row("back", xx, y + 110, 2);
+    row("skip music", xx, y + 94, 2);
+    row("back", xx, y + 134, 3);
   }
   // Scale every element, but reflow the composition rather than cropping a
   // scaled 640x480 screenshot. Fit only when the available area is too small.
@@ -1661,6 +1663,14 @@
     updateSettings();
     render();
   }
+  function skipMusic() {
+    player().skip();
+    if (settings.music > 0) {
+      tryMusic();
+      unlockAudio();
+    }
+    dirty = true;
+  }
   function desiredVectorScale() {
     const dpr = window.devicePixelRatio || 1,
       bw = Math.max(1, Math.round(stageW * dpr)),
@@ -1887,7 +1897,8 @@
     if (mode === "sound") {
       if (i === 0) changeMusic(1);
       else if (i === 1) changeSound(1);
-      else if (i === 2) setMode(submenuParent, 5);
+      else if (i === 2) skipMusic();
+      else if (i === 3) setMode(submenuParent, 5);
       return;
     }
     if (mode === "instructions" || mode === "quit") {
@@ -1926,7 +1937,7 @@
         : mode === "saves"
         ? 3
         : mode === "sound"
-        ? 2
+        ? 3
         : 0;
     selection = low + (selection - low + d + hi - low + 1) % (hi - low + 1);
     playSound("bleep1.wav");

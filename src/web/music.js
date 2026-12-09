@@ -116,6 +116,14 @@ window.FrozenMusic = (() => {
       if (v) this.start();
       else this.stop();
     }
+    skip() {
+      this.track = this.track === 11 ? 1 : this.track + 1;
+      if (this.running) {
+        this.stop();
+        this.start();
+      }
+      return this.track;
+    }
     stop() {
       this.epoch++;
       this.running = false;
