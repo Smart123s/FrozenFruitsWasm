@@ -87,6 +87,10 @@ for (let r = 1; r <= 35; r++) {
 c.practice_room(35);
 assert.equal(c.get_fruits(), 21, "the original starts its final room with 21 fruits");
 assert.equal(c.enemy_count(), 4, "the original starts its final room with four sparks");
+buf.set(fs.readFileSync(new URL("dist/site/assets/levels/levels2.bin", root)));
+c.practice_room(8);
+assert.equal(c.get_x(), 43);
+assert.equal(c.get_y(), 9, "Frozen Fruits 2 room 8 starts at the first empty tile");
 const off = (14 - 1) * 481,
   tick = (n, k = 0) => {
     for (let i = 0; i < n; i++) c.tick(k, 1 / 120);

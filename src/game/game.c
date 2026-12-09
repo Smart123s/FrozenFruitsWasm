@@ -156,16 +156,19 @@ static void load(int r, int sx, int sy) {
   clockt = 0;
   int off = (order[r - 1] - 1) * 481;
   background = levels[off + 480] & 15;
-  spawn(1, 1, 1);
+  int spawn_at = -1, spawn_colour = 1, first_empty = -1;
   for (int i = 0; i < N; i++) {
     int t = levels[off + i];
     map[i] = t;
+    if (t == 34 && first_empty < 0)
+      first_empty = i;
     if (isfruit(t))
       fruits++;
     if (between(t, 46, 50))
       portal_seed[i] = (u8)(randn() % 30);
     if (between(t, 35, 40)) {
-      spawn(i % W, i / W, t - 35);
+      spawn_at = i;
+      spawn_colour = t - 35;
       map[i] = 34;
     }
     if (t == 42 || t == 44 || t == 58 || between(t, 73, 77)) {
@@ -210,6 +213,10 @@ static void load(int r, int sx, int sy) {
       if (tubeid(tx, ty) == i)
         put(tx, ty, solved[i] ? 102 : 101);
     }
+  } else {
+    if (spawn_at < 0)
+      spawn_at = first_empty >= 0 ? first_empty : W + 1;
+    spawn(spawn_at % W, spawn_at / W, spawn_colour);
   }
   events |= 32;
 }
