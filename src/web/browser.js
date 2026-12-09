@@ -535,6 +535,7 @@
       .test(navigator.userAgent) ||
     typeof window.webOSSystem !== "undefined" ||
     typeof window.PalmSystem !== "undefined";
+  if (isTV && $("tv-hint")) $("tv-hint").hidden = false;
   let iosAudio = null;
   function silentWavUri() {
     const samples = 4000,
