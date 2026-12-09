@@ -39,6 +39,7 @@
                             <option value="hub2">Hub 2</option>
                             <option value="hub3">Hub 3</option>
                             <option value="hub4">Hub 4</option>
+                            <option value="custom" disabled>Custom room</option>
                         </select>
                         <span class="debug-label">Ball position</span>
                         <div class="debug-pos">
@@ -116,6 +117,7 @@
                     </button>
                 </div>
             </div>
+            <button type="button" id="editor-toggle" aria-controls="editor">Level editor</button>
             <button type="button" id="controls-toggle" class="controls-toggle" aria-controls="controls-panel"
                 aria-expanded="false">Controls</button>
         </div>
@@ -272,6 +274,71 @@
             </div>
         </aside>
         </div>
+        <section class="editor" id="editor" role="dialog" aria-modal="true" aria-labelledby="editor-title" hidden>
+            <header class="ed-head">
+                <h2 class="ed-title" id="editor-title">Level editor</h2>
+                <input type="text" id="editor-name" class="ed-name" maxlength="60" aria-label="Room name"
+                    spellcheck="false">
+                <select id="editor-game" aria-label="Tile set and game">
+                    <option value="1">Frozen Fruits</option>
+                    <option value="2">Frozen Fruits 2</option>
+                </select>
+                <span class="ed-spacer"></span>
+                <button type="button" id="editor-play" class="ed-primary" title="Play this room (P)">&#9654; Play</button>
+                <button type="button" id="editor-close" class="ed-close" aria-label="Close level editor"
+                    title="Close (Esc)">&times;</button>
+            </header>
+            <div class="ed-body">
+                <aside class="ed-palette-wrap" aria-label="Tiles">
+                    <div class="ed-current">
+                        <canvas id="editor-current-tile" width="33" height="30" aria-hidden="true"></canvas>
+                        <span id="editor-current-name"></span>
+                    </div>
+                    <div class="ed-palette" id="editor-palette"></div>
+                </aside>
+                <div class="ed-main">
+                    <div class="ed-tools" role="toolbar" aria-label="Tools">
+                        <button type="button" data-tool="draw" title="Draw (B)">&#9998; Draw</button>
+                        <button type="button" data-tool="rect" title="Rectangle (R)">&#9634; Rectangle</button>
+                        <button type="button" data-tool="fill" title="Fill (F)">&#9641; Fill</button>
+                        <button type="button" data-tool="pick" title="Pick a tile from the room (I, or Alt+click)">&#8982; Pick</button>
+                        <span class="ed-sep"></span>
+                        <button type="button" id="editor-undo" title="Undo (Ctrl+Z)">&#8630; Undo</button>
+                        <button type="button" id="editor-redo" title="Redo (Ctrl+Y)">&#8631; Redo</button>
+                        <span class="ed-sep"></span>
+                        <label class="ed-check"><input type="checkbox" id="editor-grid"> Grid</label>
+                        <select id="editor-bg" aria-label="Background"></select>
+                        <select id="editor-template" aria-label="Start from a template"></select>
+                    </div>
+                    <div class="ed-canvas-wrap">
+                        <canvas id="editor-canvas" tabindex="0" aria-label="Room, 24 by 20 tiles"></canvas>
+                    </div>
+                    <p class="ed-hint"><span id="editor-hover"></span><span class="ed-hint-keys">Left click: place
+                        &middot; Right click: erase &middot; Alt or middle click: pick</span></p>
+                </div>
+                <aside class="ed-side" aria-label="Room">
+                    <section>
+                        <h3 class="ed-sub">Checks</h3>
+                        <ul class="ed-checks" id="editor-checks"></ul>
+                    </section>
+                    <section>
+                        <div class="ed-buttons">
+                            <button type="button" id="editor-save" title="Save (Ctrl+S)">Save to library</button>
+                            <button type="button" id="editor-new">New room</button>
+                            <button type="button" id="editor-export" title="Download as a .ffroom.json file">Export</button>
+                            <button type="button" id="editor-import" title="Load a .ffroom.json file or a raw 481-byte room">Import</button>
+                        </div>
+                        <p class="ed-flash" id="editor-flash" role="status"></p>
+                    </section>
+                    <section class="ed-library-wrap">
+                        <h3 class="ed-sub">My rooms</h3>
+                        <p class="ed-empty" id="editor-library-empty">Saved rooms appear here.</p>
+                        <ul class="ed-library" id="editor-library"></ul>
+                    </section>
+                </aside>
+            </div>
+            <input type="file" id="editor-import-file" accept=".json,.ffroom,.bin,application/json,application/octet-stream" hidden>
+        </section>
         <p class="hint">Original games:
             <a href="https://www.blueskied.com/Fruits_setup_1.4.1.exe" target="_blank" rel="noopener noreferrer">
                 Frozen Fruits

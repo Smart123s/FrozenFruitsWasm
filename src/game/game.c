@@ -9,7 +9,9 @@
 #define EXPORT __attribute__((visibility("default")))
 typedef unsigned char u8;
 typedef unsigned int u32;
-static u8 levels[39 * 481], map[N], solved[35], portal_seed[N];
+/* 39 original rooms plus one custom room (40) written by the level editor. */
+#define CUSTOM_ROOM 40
+static u8 levels[40 * 481], map[N], solved[35], portal_seed[N];
 static const int order[39] = {1,  2,  3,  4,  14, 15, 16, 17, 18, 11,
                               12, 13, 5,  6,  7,  8,  9,  10, 19, 20,
                               21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
@@ -37,7 +39,7 @@ static const int ball_dir[BALL_SIDES] = {-1, 1, 1, -1};
 static Enemy e[MAXE];
 static Particle p[160];
 static int ec, pc, room, hub, retx, rety, colour, bomb, fruits, status, events,
-    background, ice, invuln, practice, saveflag;
+    background, ice, invuln, practice, saveflag, custom;
 /* Original 407080: 3=wait for release, 2=wait for press,
    1=wait for release, 0=running. All fresh loads start in state 3. */
 static int startwait;
@@ -145,7 +147,7 @@ static void spawn(int tx, int ty, int c) {
   steerLock = noSteer = 0;
 }
 static void load(int r, int sx, int sy) {
-  if (r < 1 || r > 39)
+  if (r < 1 || r > CUSTOM_ROOM || (r == CUSTOM_ROOM && !custom))
     return;
   room = r;
   startwait = 3;
@@ -164,7 +166,7 @@ static void load(int r, int sx, int sy) {
   invuln = 0;
   oldswitch = -1;
   clockt = 0;
-  int off = (order[r - 1] - 1) * 481;
+  int off = r == CUSTOM_ROOM ? 39 * 481 : (order[r - 1] - 1) * 481;
   background = levels[off + 480] & 15;
   int spawn_at = -1, spawn_colour = 1, first_empty = -1;
   for (int i = 0; i < N; i++) {
@@ -246,7 +248,7 @@ static void complete(void) {
   winx = x;
   winy = y;
   events |= 16;
-  if (!practice) {
+  if (!practice && !custom) {
     solved[room - 5] = 1;
     saveflag = 1;
   }
@@ -798,14 +800,28 @@ EXPORT void set_solved(int i, int on) {
 }
 EXPORT void new_game(void) {
   practice = 0;
+  custom = 0;
   hub = 1;
   retx = 10;
   rety = 17;
   load(1, -1, -1);
 }
 EXPORT void restart(void) { load(room, -1, -1); }
+/* Level editor: play the 481-byte room the frontend wrote at
+   level_buffer() + 39 * 481. Winning raises event 1024 instead of
+   advancing; stars are never awarded. */
+EXPORT void play_custom(void) {
+  custom = 1;
+  practice = 1;
+  hub = 1;
+  retx = 10;
+  rety = 17;
+  load(CUSTOM_ROOM, -1, -1);
+}
+EXPORT int get_custom(void) { return custom; }
 EXPORT void leave_room(void) {
   practice = 0;
+  custom = 0;
   if (room > 4)
     returnhub();
   else
@@ -816,6 +832,7 @@ EXPORT void select_hub(int h) {
     return;
   practice = 0;
   hub = h;
+  custom = 0;
   retx = h == 1 ? 10 : 1;
   rety = h == 3 ? 12 : 17;
   load(h, -1, -1);
@@ -825,6 +842,7 @@ EXPORT void practice_room(int n) {
     return;
   practice = 1;
   hub = 1;
+  custom = 0;
   retx = 10;
   rety = 17;
   load(n + 4, -1, -1);
@@ -880,6 +898,11 @@ EXPORT void tick(int keys, float dt) {
     if (delay <= 0) {
       if (status == 1) {
         delay = 0;
+        return;
+      } else if (custom) {
+        /* A won custom room waits on its final frame; the editor takes over. */
+        delay = 0;
+        events |= 1024;
         return;
       } else if (practice) {
         if (room < 39)

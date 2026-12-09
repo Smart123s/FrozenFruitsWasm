@@ -206,7 +206,7 @@ def read_asset(name, path):
 def package(args, game, synth, slopgs):
     web = ROOT / "src/web"
     page = (web / "page.html").read_text()
-    scripts = ("assets.js", "renderer.js", "music.js", "browser.js")
+    scripts = ("assets.js", "renderer.js", "music.js", "editor.js", "browser.js")
     hd_available = all((CACHE / "assets/hd" / n).is_file() for n in HD_GRAPHICS)
     sources = {
         **{n: CACHE / p for n, p in ASSETS.items()},

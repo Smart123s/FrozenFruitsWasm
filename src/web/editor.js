@@ -1,0 +1,847 @@
+/* Level editor for custom rooms. A room is the engine's 481-byte format:
+   24x20 tile ids, row-major, then one background byte (0-15). The frontend
+   plays a room through the engine's custom slot (level_buffer + 39 * 481). */
+window.FrozenEditor = (() => {
+  "use strict";
+  const W = 24, H = 20, N = W * H, TW = 33, TH = 30, SIZE = N + 1;
+  const EMPTY = 34, WALL = 7;
+  const libraryKey = "frozen-fruits-wasm-custom-maps-v1",
+    draftKey = "frozen-fruits-wasm-editor-draft-v1",
+    prefsKey = "frozen-fruits-wasm-editor-prefs-v1";
+  const COLOURS = ["yellow", "green", "cyan", "red", "pink", "blue"];
+  const cap = (s) => s[0].toUpperCase() + s.slice(1);
+  const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+
+  // Tile meanings, from the engine's load/contact/pass rules.
+  const NAMES = { 34: "Empty", 13: "Breakable block (bomb ball breaks it)" };
+  for (const t of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) NAMES[t] = "Wall";
+  NAMES[14] = "Skull (deadly in any colour)";
+  COLOURS.forEach((c, i) => {
+    NAMES[15 + i] = `${cap(c)} skull (deadly to a ${c} ball)`;
+    NAMES[21 + i] = `${cap(c)} fruit (a ${c} ball smashes it)`;
+    NAMES[28 + i] = `${cap(c)} switch (turns the ball ${c})`;
+    NAMES[35 + i] = `Ball start (${c})`;
+  });
+  Object.assign(NAMES, {
+    27: "Fruit (any colour smashes it)",
+    42: "Flyer (starts moving right)",
+    44: "Flyer (starts moving left)",
+    56: "Bomb pickup",
+    57: "Ice (freezes the ball)",
+    58: "Guardian",
+    59: "Water (puts out sparks)",
+    73: "Spark (picks its own direction)",
+    74: "Spark (starts right)",
+    75: "Spark (starts down)",
+    76: "Spark (starts left)",
+    77: "Spark (starts up)",
+    81: "Gravity pad: up",
+    82: "Gravity pad: down",
+    83: "Passable floor",
+    84: "Passable tile",
+  });
+  for (let k = 0; k < 5; k++) {
+    NAMES[46 + k] = `Portal ${k + 1} entrance`;
+    NAMES[51 + k] = `Portal ${k + 1} exit`;
+  }
+  for (let b = 0; b < 16; b++) NAMES[85 + b] = `Background ${b + 1} wall (solid)`;
+  const tileName = (t) => NAMES[t] || `Tile ${t}`;
+  const PASS = new Set([34, 83, 84, 58, 81, 82, ...range(46, 55)]);
+
+  const GROUPS = [
+    ["Basics", [EMPTY, WALL, 0, 1, 9, 12, 8, 10, 11, 2, 3, 4, 5, 6, 13]],
+    ["Ball start", range(35, 40)],
+    ["Fruits", range(21, 27)],
+    ["Colour switches", range(28, 33)],
+    ["Skulls", range(14, 20)],
+    ["Items", [56, 57, 59, 81, 82]],
+    ["Enemies", [42, 44, 58, 73, 74, 75, 76, 77]],
+    ["Portals", [46, 51, 47, 52, 48, 53, 49, 54, 50, 55]],
+    ["Background walls", range(85, 100)],
+  ];
+  const GROUPED = new Set(GROUPS.flatMap((g) => g[1]));
+  // Bank position of rooms 1-39, as the engine's order[] table stores them.
+  const ORDER = [1, 2, 3, 4, 14, 15, 16, 17, 18, 11, 12, 13, 5, 6, 7, 8, 9, 10, 19,
+    20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39];
+
+  function create(host) {
+    const $ = (id) => document.getElementById(id);
+    const root = $("editor"), cvs = $("editor-canvas"), g = cvs.getContext("2d");
+    cvs.width = W * TW;
+    cvs.height = H * TH;
+    g.imageSmoothingEnabled = false;
+    const read = (k, d) => {
+      try {
+        return JSON.parse(localStorage.getItem(k)) ?? d;
+      } catch {
+        return d;
+      }
+    };
+    const store = (k, v) => {
+      try {
+        localStorage.setItem(k, JSON.stringify(v));
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    let prefs = { tool: "draw", tile: WALL, grid: true, ...read(prefsKey, {}) };
+    let doc = null, // { id, name, game, data: Uint8Array(481) }
+      open = false,
+      undo = [],
+      redo = [],
+      stroke = null,
+      hover = -1,
+      savedSnapshot = "";
+
+    // ---- Room data ----
+    function blankRoom() {
+      const d = new Uint8Array(SIZE).fill(EMPTY);
+      for (let i = 0; i < N; i++) {
+        const x = i % W, y = (i / W) | 0;
+        if (!x || !y || x === W - 1 || y === H - 1) d[i] = WALL;
+      }
+      d[(H - 3) * W + 2] = 36;
+      d[N] = 0;
+      return d;
+    }
+    const b64 = (b) => btoa(String.fromCharCode(...b));
+    const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+    const snapshot = () => doc.name + "|" + doc.game + "|" + b64(doc.data);
+    function newDoc(game = host.game()) {
+      return { id: null, name: "Untitled room", game, data: blankRoom() };
+    }
+    function setDoc(d, markSaved = true) {
+      doc = d;
+      undo = [];
+      redo = [];
+      if (markSaved) savedSnapshot = snapshot();
+      syncAll();
+    }
+    function library() {
+      const l = read(libraryKey, []);
+      return Array.isArray(l) ? l.filter((m) => m && typeof m.data === "string") : [];
+    }
+    function saveDraft() {
+      store(draftKey, {
+        id: doc.id,
+        name: doc.name,
+        game: doc.game,
+        data: b64(doc.data),
+        saved: savedSnapshot,
+      });
+    }
+    function restoreDraft() {
+      const d = read(draftKey, null);
+      if (d && typeof d.data === "string") {
+        try {
+          const data = unb64(d.data);
+          if (data.length === SIZE) {
+            doc = { id: d.id || null, name: String(d.name || "Untitled room"), game: d.game === 2 ? 2 : 1, data };
+            savedSnapshot = d.saved || "";
+            return;
+          }
+        } catch {}
+      }
+      doc = newDoc();
+      savedSnapshot = snapshot();
+    }
+
+    // ---- Rendering ----
+    function images() {
+      const im = host.images();
+      return { atlas: im.atlas[doc.game] || im.atlas[1], bg: im.bg };
+    }
+    function drawTile(ctx, im, t, x, y, i) {
+      const tx = i % W, ty = (i / W) | 0;
+      const bn = t >= 85 && t <= 100 ? t - 85 : doc.data[N] & 15;
+      ctx.drawImage(im.bg, (bn % 4) * 99 + (tx % 3) * TW, ((bn / 4) | 0) * 90 + (ty % 3) * TH, TW, TH, x, y, TW, TH);
+      if (t === EMPTY || (t >= 85 && t <= 100)) return;
+      const atlasTile = (s, w = TW) =>
+        ctx.drawImage(im.atlas, (s % 14) * TW, ((s / 14) | 0) * TH, w, TH, x, y, w, TH);
+      if (t === 42 || t === 44) atlasTile(t, 44);
+      else if (t === 58) {
+        atlasTile(58);
+        atlasTile(65);
+      } else if (t >= 73 && t <= 77) atlasTile(73);
+      else if (t >= 35 && t <= 40) {
+        ctx.drawImage(im.atlas, (t % 14) * TW, ((t / 14) | 0) * TH, 20, 20, x + 6, y + 5, 20, 20);
+      } else atlasTile(t);
+    }
+    function arrow(ctx, x, y, dir) {
+      // dir 0 right, 1 down, 2 left, 3 up
+      ctx.save();
+      ctx.translate(x + TW / 2, y + TH / 2);
+      ctx.rotate(dir * Math.PI / 2);
+      ctx.fillStyle = "#fff";
+      ctx.strokeStyle = "#000";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(14, 0);
+      ctx.lineTo(5, -6);
+      ctx.lineTo(5, 6);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.fill();
+      ctx.restore();
+    }
+    function portalLabel(ctx, x, y, t) {
+      const k = t >= 51 ? t - 50 : t - 45;
+      ctx.font = "bold 11px system-ui,sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#000";
+      ctx.fillStyle = t >= 51 ? "#ffd65c" : "#9ff";
+      const s = (t >= 51 ? "out " : "in ") + k;
+      ctx.strokeText(s, x + TW / 2, y + TH - 6);
+      ctx.fillText(s, x + TW / 2, y + TH - 6);
+    }
+    function drawRoom(ctx, data, overlays = true) {
+      const im = images();
+      ctx.imageSmoothingEnabled = false;
+      for (let i = 0; i < N; i++) drawTile(ctx, im, data[i], (i % W) * TW, ((i / W) | 0) * TH, i);
+      // Wide flyers overlap their right neighbour: draw them again on top.
+      for (let i = 0; i < N; i++) {
+        const t = data[i];
+        if (t === 42 || t === 44) {
+          ctx.drawImage(im.atlas, (t % 14) * TW, ((t / 14) | 0) * TH, 44, TH, (i % W) * TW, ((i / W) | 0) * TH, 44, TH);
+        }
+      }
+      if (!overlays) return;
+      for (let i = 0; i < N; i++) {
+        const t = data[i], x = (i % W) * TW, y = ((i / W) | 0) * TH;
+        if (t >= 74 && t <= 77) arrow(ctx, x, y, t - 74);
+        else if (t >= 46 && t <= 55) portalLabel(ctx, x, y, t);
+      }
+    }
+    function preview() {
+      if (!stroke || stroke.tool !== "rect") return null;
+      const d = doc.data.slice();
+      for (const i of rectCells(stroke.start, stroke.end)) d[i] = stroke.tile;
+      return d;
+    }
+    function render() {
+      if (!doc || !open) return;
+      const data = preview() || doc.data;
+      g.clearRect(0, 0, cvs.width, cvs.height);
+      drawRoom(g, data);
+      if (prefs.grid) {
+        g.fillStyle = "rgba(255,255,255,.13)";
+        for (let x = 1; x < W; x++) g.fillRect(x * TW, 0, 1, cvs.height);
+        for (let y = 1; y < H; y++) g.fillRect(0, y * TH, cvs.width, 1);
+      }
+      if (hover >= 0) {
+        const cells = stroke?.tool === "rect" ? [] : [hover];
+        g.strokeStyle = "#a8cf82";
+        g.lineWidth = 2;
+        for (const i of cells) g.strokeRect((i % W) * TW + 1, ((i / W) | 0) * TH + 1, TW - 2, TH - 2);
+      }
+    }
+    function thumbnail(data, game) {
+      const c = document.createElement("canvas");
+      c.width = W * TW;
+      c.height = H * TH;
+      const saved = doc;
+      doc = { ...doc, data, game };
+      drawRoom(c.getContext("2d"), data, false);
+      doc = saved;
+      return c;
+    }
+
+    // ---- Palette ----
+    function swatch(t) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "ed-tile";
+      b.dataset.tile = t;
+      b.title = `${tileName(t)} (#${t})`;
+      b.setAttribute("aria-label", b.title);
+      const c = document.createElement("canvas");
+      c.width = TW;
+      c.height = TH;
+      b.append(c);
+      b.onclick = () => selectTile(t);
+      return b;
+    }
+    function buildPalette() {
+      const pal = $("editor-palette");
+      pal.textContent = "";
+      const bank = host.bank(doc.game), extra = new Set();
+      for (let r = 0; r < 39; r++) {
+        if (ORDER.indexOf(r + 1) < 4) continue; // skip the hubs
+        for (let i = 0; i < N; i++) {
+          const t = bank[r * SIZE + i];
+          if (!GROUPED.has(t) && t < 196) extra.add(t);
+        }
+      }
+      const groups = [...GROUPS];
+      if (extra.size) groups.push(["More from this game", [...extra].sort((a, b) => a - b)]);
+      for (const [name, tiles] of groups) {
+        const h = document.createElement("h3");
+        h.className = "ed-group";
+        h.textContent = name;
+        const grid = document.createElement("div");
+        grid.className = "ed-tiles";
+        for (const t of tiles) grid.append(swatch(t));
+        pal.append(h, grid);
+      }
+      const all = document.createElement("details");
+      all.className = "ed-all";
+      const sum = document.createElement("summary");
+      sum.textContent = "All atlas tiles";
+      const grid = document.createElement("div");
+      grid.className = "ed-tiles";
+      all.append(sum, grid);
+      all.ontoggle = () => {
+        if (!all.open || grid.childElementCount) return;
+        for (let t = 0; t < 196; t++) grid.append(swatch(t));
+        paintSwatches(grid);
+        markSelected();
+      };
+      pal.append(all);
+      paintSwatches(pal);
+      markSelected();
+    }
+    function paintSwatches(scope) {
+      const im = images();
+      for (const c of scope.querySelectorAll(".ed-tile canvas")) {
+        const t = +c.parentElement.dataset.tile, ctx = c.getContext("2d");
+        ctx.imageSmoothingEnabled = false;
+        ctx.clearRect(0, 0, TW, TH);
+        drawTile(ctx, im, t, 0, 0, 0);
+        if (t >= 74 && t <= 77) arrow(ctx, 0, 0, t - 74);
+        if (t >= 46 && t <= 55) portalLabel(ctx, 0, 0, t);
+      }
+    }
+    function markSelected() {
+      for (const b of root.querySelectorAll(".ed-tile")) {
+        const on = +b.dataset.tile === prefs.tile;
+        b.classList.toggle("selected", on);
+        b.setAttribute("aria-pressed", String(on));
+      }
+      const c = $("editor-current-tile").getContext("2d");
+      c.imageSmoothingEnabled = false;
+      c.clearRect(0, 0, TW, TH);
+      drawTile(c, images(), prefs.tile, 0, 0, 0);
+      $("editor-current-name").textContent = `${tileName(prefs.tile)} (#${prefs.tile})`;
+    }
+    function selectTile(t) {
+      prefs.tile = t;
+      if (prefs.tool === "pick") setTool("draw");
+      store(prefsKey, prefs);
+      markSelected();
+    }
+    function setTool(t) {
+      prefs.tool = t;
+      store(prefsKey, prefs);
+      for (const b of root.querySelectorAll("[data-tool]")) {
+        b.setAttribute("aria-pressed", String(b.dataset.tool === t));
+      }
+      cvs.dataset.tool = t;
+    }
+
+    // ---- Editing ----
+    function rectCells(a, b) {
+      const x0 = Math.min(a % W, b % W), x1 = Math.max(a % W, b % W),
+        y0 = Math.min((a / W) | 0, (b / W) | 0), y1 = Math.max((a / W) | 0, (b / W) | 0), out = [];
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) out.push(y * W + x);
+      return out;
+    }
+    function pushUndo() {
+      undo.push(doc.data.slice());
+      if (undo.length > 200) undo.shift();
+      redo = [];
+    }
+    function changed() {
+      saveDraft();
+      syncStatus();
+      render();
+    }
+    function setCell(i, t) {
+      if (doc.data[i] === t) return false;
+      doc.data[i] = t;
+      return true;
+    }
+    function fill(i, t) {
+      const from = doc.data[i];
+      if (from === t) return;
+      const q = [i], seen = new Uint8Array(N);
+      seen[i] = 1;
+      while (q.length) {
+        const c = q.pop();
+        doc.data[c] = t;
+        const x = c % W, y = (c / W) | 0;
+        for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+          const n = ny * W + nx;
+          if (nx >= 0 && nx < W && ny >= 0 && ny < H && !seen[n] && doc.data[n] === from) {
+            seen[n] = 1;
+            q.push(n);
+          }
+        }
+      }
+    }
+    // Only one ball start per room: the engine keeps the last one it reads.
+    function placeTile(i, t) {
+      if (t >= 35 && t <= 40) {
+        for (let k = 0; k < N; k++) if (k !== i && doc.data[k] >= 35 && doc.data[k] <= 40) doc.data[k] = EMPTY;
+      }
+      return setCell(i, t);
+    }
+    function cellAt(e) {
+      const r = cvs.getBoundingClientRect(),
+        x = Math.floor((e.clientX - r.left) / r.width * W),
+        y = Math.floor((e.clientY - r.top) / r.height * H);
+      return x >= 0 && x < W && y >= 0 && y < H ? y * W + x : -1;
+    }
+    function pick(i) {
+      selectTile(doc.data[i]);
+      host.sound?.("bleep1.wav");
+    }
+    cvs.addEventListener("contextmenu", (e) => e.preventDefault());
+    cvs.addEventListener("pointerdown", (e) => {
+      const i = cellAt(e);
+      if (i < 0 || stroke) return;
+      e.preventDefault();
+      cvs.setPointerCapture(e.pointerId);
+      let tool = prefs.tool, tile = prefs.tile;
+      if (e.button === 1 || (e.button === 0 && e.altKey)) tool = "pick";
+      else if (e.button === 2) tile = EMPTY;
+      else if (e.button !== 0) return;
+      if (tool === "pick") {
+        pick(i);
+        return;
+      }
+      pushUndo();
+      if (tool === "fill") {
+        fill(i, tile);
+        changed();
+        return;
+      }
+      stroke = { tool, tile, start: i, end: i, id: e.pointerId };
+      if (tool === "draw") placeTile(i, tile);
+      changed();
+    });
+    cvs.addEventListener("pointermove", (e) => {
+      const i = cellAt(e);
+      if (i !== hover) {
+        hover = i;
+        syncHover();
+      }
+      if (stroke && i >= 0 && stroke.id === e.pointerId) {
+        if (stroke.tool === "draw") {
+          if (placeTile(i, stroke.tile)) changed();
+        } else if (stroke.end !== i) {
+          stroke.end = i;
+          render();
+        }
+      }
+      render();
+    });
+    cvs.addEventListener("pointerleave", () => {
+      hover = -1;
+      syncHover();
+      render();
+    });
+    function endStroke(e) {
+      if (!stroke || stroke.id !== e.pointerId) return;
+      if (stroke.tool === "rect") {
+        for (const i of rectCells(stroke.start, stroke.end)) placeTile(i, stroke.tile);
+      }
+      // Drop an undo step that changed nothing.
+      if (undo.length && undo[undo.length - 1].every((v, k) => v === doc.data[k])) undo.pop();
+      stroke = null;
+      changed();
+    }
+    cvs.addEventListener("pointerup", endStroke);
+    cvs.addEventListener("pointercancel", endStroke);
+    function doUndo(from, to) {
+      if (!from.length) return;
+      to.push(doc.data.slice());
+      doc.data = from.pop();
+      $("editor-bg").value = String(doc.data[N] & 15);
+      changed();
+    }
+
+    // ---- Checks ----
+    function problems() {
+      const d = doc.data, out = [], count = (a, b) => {
+        let n = 0;
+        for (let i = 0; i < N; i++) n += d[i] >= a && d[i] <= b;
+        return n;
+      };
+      const fruits = count(21, 27), starts = count(35, 40);
+      if (!fruits) out.push(["error", "No fruits: the room can never be won."]);
+      if (!starts) out.push(["warn", "No ball start: the ball appears in the first empty tile."]);
+      let startColour = 1;
+      for (let i = 0; i < N; i++) if (d[i] >= 35 && d[i] <= 40) startColour = d[i] - 35;
+      for (let c = 0; c < 6; c++) {
+        if (count(21 + c, 21 + c) && c !== startColour && !count(28 + c, 28 + c) && !count(56, 56)) {
+          out.push(["warn", `${cap(COLOURS[c])} fruit, but no ${COLOURS[c]} switch or bomb.`]);
+        }
+      }
+      for (let k = 0; k < 5; k++) {
+        if (count(46 + k, 46 + k) && !count(51 + k, 51 + k)) {
+          out.push(["warn", `Portal ${k + 1} has an entrance but no exit.`]);
+        }
+      }
+      for (let i = 0; i < N; i++) {
+        const t = d[i];
+        if ((t === 42 || t === 44) && i % W === W - 1) {
+          out.push(["warn", "A flyer on the right edge sticks out of the room."]);
+          break;
+        }
+      }
+      if (!out.length) out.push(["ok", `Ready to play: ${fruits} fruit${fruits === 1 ? "" : "s"}.`]);
+      return out;
+    }
+
+    // ---- UI sync ----
+    function syncHover() {
+      const el = $("editor-hover");
+      if (hover < 0) {
+        el.textContent = "";
+        return;
+      }
+      const t = doc.data[hover];
+      el.textContent = `x ${hover % W}, y ${(hover / W) | 0}: ${tileName(t)} (#${t})${PASS.has(t) ? "" : " \u00b7 solid"}`;
+    }
+    function syncStatus() {
+      const list = $("editor-checks");
+      list.textContent = "";
+      for (const [kind, text] of problems()) {
+        const li = document.createElement("li");
+        li.className = "ed-check-" + kind;
+        li.textContent = text;
+        list.append(li);
+      }
+      const unsaved = snapshot() !== savedSnapshot;
+      $("editor-save").textContent = doc.id ? (unsaved ? "Save*" : "Saved") : "Save to library";
+      $("editor-undo").disabled = !undo.length;
+      $("editor-redo").disabled = !redo.length;
+    }
+    function syncAll() {
+      $("editor-name").value = doc.name;
+      $("editor-game").value = String(doc.game);
+      $("editor-bg").value = String(doc.data[N] & 15);
+      buildBgOptions();
+      buildPalette();
+      buildTemplates();
+      syncLibrary();
+      syncStatus();
+      setTool(prefs.tool);
+      $("editor-grid").checked = !!prefs.grid;
+      render();
+    }
+    function buildBgOptions() {
+      const sel = $("editor-bg");
+      if (sel.childElementCount) return;
+      for (let b = 0; b < 16; b++) {
+        const o = document.createElement("option");
+        o.value = String(b);
+        o.textContent = "Background " + (b + 1);
+        sel.append(o);
+      }
+      sel.value = String(doc.data[N] & 15);
+    }
+    function buildTemplates() {
+      const sel = $("editor-template");
+      sel.textContent = "";
+      const add = (v, t) => {
+        const o = document.createElement("option");
+        o.value = v;
+        o.textContent = t;
+        sel.append(o);
+      };
+      add("", "Start from\u2026");
+      add("blank", "Empty room with walls");
+      add("clear", "Completely empty");
+      for (let r = 1; r <= 35; r++) add(String(r), "Copy of room " + r);
+    }
+    function syncLibrary() {
+      const ul = $("editor-library");
+      ul.textContent = "";
+      const maps = library();
+      $("editor-library-empty").hidden = maps.length > 0;
+      for (const m of maps) {
+        let data;
+        try {
+          data = unb64(m.data);
+        } catch {
+          continue;
+        }
+        if (data.length !== SIZE) continue;
+        const li = document.createElement("li");
+        li.className = "ed-map" + (m.id === doc.id ? " current" : "");
+        const thumb = thumbnail(data, m.game === 2 ? 2 : 1);
+        thumb.className = "ed-thumb";
+        const meta = document.createElement("div");
+        meta.className = "ed-map-meta";
+        const name = document.createElement("strong");
+        name.textContent = m.name || "Untitled room";
+        const sub = document.createElement("span");
+        sub.textContent = (m.game === 2 ? "Frozen Fruits 2" : "Frozen Fruits") +
+          (m.updated ? " \u00b7 " + new Date(m.updated).toLocaleDateString() : "");
+        meta.append(name, sub);
+        const btns = document.createElement("div");
+        btns.className = "ed-map-buttons";
+        const mk = (label, fn, cls = "") => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.textContent = label;
+          if (cls) b.className = cls;
+          b.onclick = fn;
+          btns.append(b);
+          return b;
+        };
+        mk("Play", () => host.play(m.game === 2 ? 2 : 1, data), "ed-primary");
+        mk("Edit", () => {
+          if (!confirmDiscard()) return;
+          setDoc({ id: m.id, name: m.name || "Untitled room", game: m.game === 2 ? 2 : 1, data: data.slice() });
+          saveDraft();
+        });
+        let armed = false;
+        const del = mk("Delete", () => {
+          if (!armed) {
+            armed = true;
+            del.textContent = "Confirm";
+            setTimeout(() => {
+              armed = false;
+              del.textContent = "Delete";
+            }, 2500);
+            return;
+          }
+          store(libraryKey, library().filter((x) => x.id !== m.id));
+          if (doc.id === m.id) {
+            doc.id = null;
+            saveDraft();
+          }
+          syncLibrary();
+          syncStatus();
+        }, "ed-danger");
+        li.append(thumb, meta, btns);
+        ul.append(li);
+      }
+    }
+    function confirmDiscard() {
+      return snapshot() === savedSnapshot ||
+        window.confirm("Discard unsaved changes to \u201c" + doc.name + "\u201d?");
+    }
+    function flash(text, error = false) {
+      const el = $("editor-flash");
+      el.textContent = text;
+      el.classList.toggle("error", error);
+      clearTimeout(flash.t);
+      flash.t = setTimeout(() => (el.textContent = ""), 4000);
+    }
+
+    // ---- Library, import, export ----
+    function saveToLibrary() {
+      const maps = library(), now = Date.now();
+      if (!doc.id) doc.id = "m" + now.toString(36) + Math.random().toString(36).slice(2, 6);
+      const entry = { id: doc.id, name: doc.name, game: doc.game, data: b64(doc.data), updated: now };
+      const at = maps.findIndex((m) => m.id === doc.id);
+      if (at >= 0) maps[at] = entry;
+      else maps.unshift(entry);
+      if (!store(libraryKey, maps)) {
+        flash("Could not save: browser storage is unavailable or full.", true);
+        return;
+      }
+      savedSnapshot = snapshot();
+      saveDraft();
+      syncLibrary();
+      syncStatus();
+      flash("Saved \u201c" + doc.name + "\u201d.");
+    }
+    function slug(s) {
+      return (s || "room").trim().replace(/[^\w\- ]+/g, "").replace(/\s+/g, "-").slice(0, 40) || "room";
+    }
+    function exportRoom() {
+      const rows = [];
+      for (let y = 0; y < H; y++) rows.push(Array.from(doc.data.subarray(y * W, y * W + W)));
+      const json = JSON.stringify({
+        format: "frozen-fruits-room",
+        version: 1,
+        name: doc.name,
+        game: doc.game,
+        background: doc.data[N] & 15,
+        tiles: rows,
+      }).replace(/\],\[/g, "],\n    [").replace('"tiles":[[', '"tiles":[\n    [');
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([json + "\n"], { type: "application/json" }));
+      a.download = slug(doc.name) + ".ffroom.json";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+    function parseRoom(buf, fileName) {
+      const bytes = new Uint8Array(buf);
+      if (bytes.length === SIZE) {
+        return { name: fileName.replace(/\.[^.]*$/, ""), game: doc.game, data: bytes.slice() };
+      }
+      const j = JSON.parse(new TextDecoder().decode(bytes));
+      if (j?.format !== "frozen-fruits-room" || !Array.isArray(j.tiles) || j.tiles.length !== H) {
+        throw new Error("not a Frozen Fruits room file");
+      }
+      const data = new Uint8Array(SIZE);
+      j.tiles.forEach((row, y) => {
+        if (!Array.isArray(row) || row.length !== W) throw new Error("row " + y + " is not 24 tiles wide");
+        row.forEach((t, x) => {
+          if (!Number.isInteger(t) || t < 0 || t > 255) throw new Error(`bad tile at ${x},${y}`);
+          data[y * W + x] = t;
+        });
+      });
+      data[N] = (j.background | 0) & 15;
+      return { name: String(j.name || "Imported room").slice(0, 60), game: j.game === 2 ? 2 : 1, data };
+    }
+    $("editor-import-file").onchange = async (e) => {
+      const f = e.target.files[0];
+      e.target.value = "";
+      if (!f) return;
+      if (!confirmDiscard()) return;
+      try {
+        const r = parseRoom(await f.arrayBuffer(), f.name);
+        setDoc({ id: null, ...r }, false);
+        savedSnapshot = "";
+        saveDraft();
+        syncStatus();
+        flash("Imported \u201c" + r.name + "\u201d. Save it to keep it in the library.");
+      } catch (err) {
+        flash("Import failed: " + err.message, true);
+      }
+    };
+
+    // ---- Controls ----
+    for (const b of root.querySelectorAll("[data-tool]")) b.onclick = () => setTool(b.dataset.tool);
+    $("editor-undo").onclick = () => doUndo(undo, redo);
+    $("editor-redo").onclick = () => doUndo(redo, undo);
+    $("editor-grid").onchange = (e) => {
+      prefs.grid = e.target.checked;
+      store(prefsKey, prefs);
+      render();
+    };
+    $("editor-name").oninput = (e) => {
+      doc.name = e.target.value.slice(0, 60) || "Untitled room";
+      saveDraft();
+      syncStatus();
+    };
+    $("editor-game").onchange = (e) => {
+      doc.game = +e.target.value === 2 ? 2 : 1;
+      saveDraft();
+      buildPalette();
+      syncStatus();
+      render();
+    };
+    $("editor-bg").onchange = (e) => {
+      pushUndo();
+      doc.data[N] = +e.target.value & 15;
+      paintSwatches($("editor-palette"));
+      markSelected();
+      changed();
+    };
+    $("editor-template").onchange = (e) => {
+      const v = e.target.value;
+      e.target.value = "";
+      if (!v) return;
+      pushUndo();
+      if (v === "blank") doc.data = blankRoom();
+      else if (v === "clear") {
+        const bg = doc.data[N];
+        doc.data = new Uint8Array(SIZE).fill(EMPTY);
+        doc.data[N] = bg;
+      } else {
+        const bank = host.bank(doc.game), r = ORDER[+v + 3] - 1;
+        doc.data = bank.slice(r * SIZE, r * SIZE + SIZE);
+        if (doc.name === "Untitled room") {
+          doc.name = "Room " + v + " remix";
+          $("editor-name").value = doc.name;
+        }
+      }
+      $("editor-bg").value = String(doc.data[N] & 15);
+      changed();
+    };
+    $("editor-new").onclick = () => {
+      if (!confirmDiscard()) return;
+      setDoc(newDoc(doc.game));
+      saveDraft();
+    };
+    $("editor-save").onclick = saveToLibrary;
+    $("editor-export").onclick = exportRoom;
+    $("editor-import").onclick = () => $("editor-import-file").click();
+    $("editor-play").onclick = () => {
+      const p = problems();
+      if (p.some(([k]) => k === "error") && !window.confirm(p[0][1] + " Play anyway?")) return;
+      host.play(doc.game, doc.data.slice());
+    };
+    $("editor-close").onclick = () => close();
+    root.addEventListener("keydown", (e) => {
+      const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
+      const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (stroke) {
+          stroke = null;
+          if (undo.length) doc.data = undo.pop();
+          render();
+        } else close();
+        return;
+      }
+      if (typing) return;
+      if (mod && k === "z") {
+        e.preventDefault();
+        e.shiftKey ? doUndo(redo, undo) : doUndo(undo, redo);
+      } else if (mod && k === "y") {
+        e.preventDefault();
+        doUndo(redo, undo);
+      } else if (mod && k === "s") {
+        e.preventDefault();
+        saveToLibrary();
+      } else if (mod) return;
+      else if (k === "b" || k === "d") setTool("draw");
+      else if (k === "r") setTool("rect");
+      else if (k === "f") setTool("fill");
+      else if (k === "i") setTool("pick");
+      else if (k === "g") {
+        prefs.grid = !prefs.grid;
+        $("editor-grid").checked = prefs.grid;
+        store(prefsKey, prefs);
+        render();
+      } else if (k === "e") selectTile(EMPTY);
+      else if (k === "p" || e.key === "Enter") $("editor-play").click();
+      else return;
+      e.preventDefault();
+    });
+
+    // ---- Open / close ----
+    function show(message) {
+      if (!doc) restoreDraft();
+      open = true;
+      root.hidden = false;
+      document.body.classList.add("editor-open");
+      host.onToggle?.(true);
+      syncAll();
+      if (message) flash(message);
+      cvs.focus({ preventScroll: true });
+    }
+    function close() {
+      if (!open) return;
+      open = false;
+      root.hidden = true;
+      document.body.classList.remove("editor-open");
+      host.onToggle?.(false);
+    }
+    return {
+      open: show,
+      close,
+      isOpen: () => open,
+      refresh: () => {
+        if (open) {
+          paintSwatches($("editor-palette"));
+          markSelected();
+          syncLibrary();
+          render();
+        }
+      },
+    };
+  }
+  return { create };
+})();

@@ -43,6 +43,7 @@
   const phoneVibrate = typeof navigator.vibrate === "function" &&
     typeof matchMedia === "function" && matchMedia("(any-pointer: coarse)").matches;
   let core,
+    editor = null,
     atlas,
     bg,
     skull,
@@ -1567,7 +1568,7 @@
     if (!core) return;
     const r = core.get_room();
     const v = !isTitleMode(mode)
-      ? (r > 4 ? String(r - 4) : "hub" + r)
+      ? (r === 40 ? "custom" : r > 4 ? String(r - 4) : "hub" + r)
       : "main";
     if ($("practice").value !== v) $("practice").value = v;
   }
@@ -1698,6 +1699,7 @@
     if (hit) effectRumble(hit);
     if (core.get_saveflag()) save();
     if (core.get_death_ready() && mode === "game") setMode("death", 1);
+    if ((ev & 1024) && mode === "game") returnToEditor("Room cleared!");
   }
   // Original 405f1d/40676d: displayed speed = 2*(55-delayMs).
   // Original 407e23: movement uses elapsedMs/delayMs. 15 ms is speed 80.
@@ -1751,7 +1753,7 @@
     let dt = Math.max(0, Math.min(.1, (t - last) / 1000));
     last = t;
     titleAge += dt;
-    pollGamepad(dt);
+    if (!editor?.isOpen()) pollGamepad(dt);
     if (mode === "game") {
       accum += dt * speedFactor();
       while (accum >= 1 / 120 && mode === "game") {
@@ -2143,6 +2145,10 @@
         core.restart();
         launch();
       } else if (i === 2) {
+        if (core.get_custom()) {
+          returnToEditor();
+          return;
+        }
         core.leave_room();
         launch();
       } else if (i === 3) changeSpeed(1);
@@ -2359,6 +2365,53 @@
     o.value = i;
     o.textContent = "Room " + i;
     $("practice").append(o);
+  }
+  // ---- Level editor ----
+  // Custom rooms play from the engine's 40th level slot. Winning (event 1024)
+  // or leaving the room returns to the editor; no stars are awarded.
+  function playCustomRoom(g, data) {
+    if (!core || data.length !== 481) return;
+    if (g !== activeGame) switchGame(g);
+    new Uint8Array(core.memory.buffer, core.level_buffer() + 39 * 481, 481)
+      .set(data);
+    editor.close();
+    unlockAudio();
+    core.play_custom();
+    launch();
+    tryMusic();
+    syncDebug(true);
+  }
+  function returnToEditor(message) {
+    heldKeys.clear();
+    setMode("main");
+    tryMusic();
+    editor.open(message);
+  }
+  function createEditor() {
+    const ed = window.FrozenEditor.create({
+      game: () => activeGame,
+      bank: (g) => levelBanks[g],
+      images: () => ({
+        atlas: textureSets.original.atlases,
+        bg: textureSets.original.bg,
+      }),
+      play: playCustomRoom,
+      sound: (n) => playSound(n),
+      onToggle: (open) => {
+        $("editor-toggle").setAttribute("aria-expanded", String(open));
+        if (open) {
+          heldKeys.clear();
+          keys = 0;
+          if (mode === "game") setMode("pause");
+        } else cvs.focus({ preventScroll: true });
+      },
+    });
+    $("editor-toggle").onclick = () => {
+      unlockAudio();
+      if (debugOpen) setDebugOpen(false);
+      ed.isOpen() ? ed.close() : ed.open();
+    };
+    return ed;
   }
   // ---- Debug menu ----
   const debugKey = "frozen-fruits-wasm-ram-state-v1",
@@ -3271,7 +3324,7 @@
   }
   addEventListener("keydown", (e) => {
     if (
-      !core || e.target instanceof HTMLSelectElement ||
+      !core || editor?.isOpen() || e.target instanceof HTMLSelectElement ||
       e.target instanceof HTMLInputElement
     ) return;
     const code = eventCode(e), keyLower = e.key?.toLowerCase();
@@ -3633,6 +3686,7 @@
     cvs.focus();
     if (!assets.config.siteBank) $("sound-bank").hidden = false;
     applyDebugPrefs();
+    editor = createEditor();
     window.__frozenCore = core;
     window.__frozenUI = {
       get game() {
