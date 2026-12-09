@@ -34,6 +34,51 @@
         <div class="stage" id="stage">
             <canvas id="game" tabindex="0" aria-label="Frozen Fruits game"></canvas>
             <div class="loading" id="loading">Loading native WASM...</div>
+            <div class="save-modal-backdrop" id="save-modal" role="dialog" aria-modal="true"
+                aria-labelledby="save-modal-title" hidden>
+                <svg class="save-svg-defs" width="0" height="0" aria-hidden="true" focusable="false">
+                    <defs>
+                        <linearGradient id="ff-star-gold" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stop-color="#fff97a" />
+                            <stop offset="55%" stop-color="#f7c41f" />
+                            <stop offset="100%" stop-color="#c97d04" />
+                        </linearGradient>
+                    </defs>
+                </svg>
+                <div class="save-modal-card">
+                    <div class="save-modal-header">
+                        <div class="save-modal-title-wrap">
+                            <h2 class="save-modal-title" id="save-modal-title">Import Original Save</h2>
+                            <p class="save-modal-sub">Select target game and save slot, or merge all slots</p>
+                        </div>
+                        <button type="button" class="save-modal-close" id="save-modal-close"
+                            aria-label="Close">&times;</button>
+                    </div>
+                    <div class="save-game-grid" role="radiogroup" aria-label="Target game">
+                        <button type="button" class="save-game-btn" id="save-game-1" data-game="1" role="radio"
+                            aria-checked="true">
+                            <img class="save-game-icon" id="save-game-icon-1" alt="">
+                            <span class="save-game-meta">
+                                <span class="save-game-label">Frozen Fruits</span>
+                                <span class="save-game-status" id="save-game-status-1"></span>
+                            </span>
+                        </button>
+                        <button type="button" class="save-game-btn" id="save-game-2" data-game="2" role="radio"
+                            aria-checked="false">
+                            <img class="save-game-icon" id="save-game-icon-2" alt="">
+                            <span class="save-game-meta">
+                                <span class="save-game-label">Frozen Fruits 2</span>
+                                <span class="save-game-status" id="save-game-status-2"></span>
+                            </span>
+                        </button>
+                    </div>
+                    <p class="save-modal-warn" id="save-modal-warn" hidden></p>
+                    <div class="save-slots-list" id="save-slots-list"></div>
+                    <div class="save-modal-footer">
+                        <button type="button" class="save-cancel-btn" id="save-cancel-btn">Cancel</button>
+                    </div>
+                </div>
+            </div>
         </div>
         <p class="hint">Arrows: move / menu &middot; Space / Shift / Up: start / speed &middot; Enter: select (OK:
             start / speed on TV) &middot; Esc / Back / P: pause &middot; F: fullscreen &middot; O: textures &middot;

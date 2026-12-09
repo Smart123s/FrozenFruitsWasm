@@ -90,9 +90,30 @@ def star_poly(cx, cy, r_out, r_in, rot_deg=0):
 
 def candy_body(edge=""):
     # Exact OG 1-band-per-tile seamless 45° rose/white diagonal stripes (period = 33x30!)
-    # Uses a single perpendicular userSpaceOnUse repeating gradient so both the purple shade
-    # and the white band wrap across all 4 tile edges with ZERO color/brightness jump!
-    stripes = '<rect width="33" height="30" fill="url(#candy-band)"/>'
+    # Drawn with explicit periodic diagonal polygons (no SVG linearGradient) so Direct2D/WebRender/Skia
+    # all rasterize identical, mathematically seamless edges at x=0/33 and y=0/30.
+    # Fractional intervals along [0, 1] of the 33px horizontal period (matching #56182a -> #f8e6ea -> #56182a):
+    bands = [
+        (0.00, 0.12, "#56182a"),
+        (0.11, 0.21, "#6b2237"),
+        (0.20, 0.30, "#802c44"),
+        (0.29, 0.38, "#9e4f66"),
+        (0.37, 0.46, "#bc7288"),
+        (0.45, 0.52, "#daa8b8"),
+        (0.51, 0.87, "#f8e6ea"),
+        (0.86, 0.91, "#c8889c"),
+        (0.90, 0.95, "#96425a"),
+        (0.94, 1.01, "#722940"),
+    ]
+    polys = ['<rect width="33" height="30" fill="#56182a"/>']
+    for u0, u1, col in bands:
+        for k in (-1, 0, 1):
+            x0 = (k + u0) * 33.0
+            x1 = (k + u1) * 33.0
+            polys.append(
+                f'<polygon points="{x0:.2f},30 {x1:.2f},30 {x1+33:.2f},0 {x0+33:.2f},0" fill="{col}"/>'
+            )
+    stripes = "".join(polys)
     if edge == "T":
         stripes += '<rect x="0" y="0" width="33" height="2" fill="#0c0408"/>'
     elif edge == "B":
@@ -992,12 +1013,59 @@ def build_background() -> str:
     )
 
 
+def build_namescreen2():
+    # Frozen Fruits 2 map creator strips (290x272 = 16 rows of 290x17).
+    # Uses true 50% opacity #d2dcff backing (native alpha equivalent of OG's 1x1 checkerboard) behind crisp vector text.
+    rows = [
+        (0, 0, 3, 284, "Albion Gruber &amp; the kids"),
+        (1, 103, 106, 181, "Anthony Gibrick"),
+        (2, 64, 67, 220, "Brandon Whitehead"),
+        (3, 166, 170, 117, "Iced Viper"),
+        (4, 143, 147, 140, "J.T. Schiavo"),
+        (5, 94, 98, 189, "Kostas Seferidis"),
+        (6, 62, 66, 221, "Michael E. Burlison"),
+        (7, 114, 118, 169, "Patrick Somath"),
+        (8, 0, 2, 285, "Scott McAllister &amp; family"),
+        (9, 184, 187, 100, "Skip Bell"),
+        (10, 103, 106, 181, "Stephen Briston"),
+        (11, 43, 47, 65, "T-Man"),
+        (12, 141, 145, 142, "Travis Drake"),
+        (13, 113, 116, 171, "X2 \u00a5 HaVoK \u00a5"),
+        (14, 101, 105, 182, "Yagnesh Jadavji"),
+        (15, 127, 131, 156, "Yossi Hakmon"),
+    ]
+    parts = [
+        '<svg xmlns="http://www.w3.org/2000/svg" width="290" height="272" viewBox="0 0 290 272">',
+    ]
+    for idx, bx, tx, tw, text in rows:
+        y = idx * 17
+        parts.append(
+            f'<rect x="{bx}" y="{y}" width="{290 - bx}" height="17" fill="#d2dcff" fill-opacity="0.5"/>'
+        )
+        parts.append(
+            f'<text x="{tx}" y="{y + 13.4}" textLength="{tw}" lengthAdjust="spacing" '
+            f'font-family="Arial, Helvetica, sans-serif" font-size="14.4" font-weight="600" '
+            f'fill="#000000">{text}</text>'
+        )
+        if idx == 11:
+            parts.append(
+                f'<text x="121" y="{y + 13.0}" textLength="166" lengthAdjust="spacing" '
+                f'font-family="Arial, Helvetica, sans-serif" font-size="12.2" font-weight="400" '
+                f'fill="#000000">( sk8ter1517@aol.com )</text>'
+            )
+    parts.append("</svg>\n")
+    return "\n".join(parts)
+
+
 def main():
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     (OUT_DIR / "tilemap.svg").write_text(build_tilemap(1), encoding="utf-8")
     (OUT_DIR / "tilemap2.svg").write_text(build_tilemap(2), encoding="utf-8")
     (OUT_DIR / "background.svg").write_text(build_background(), encoding="utf-8")
-    print("Generated faithful tilemap.svg, tilemap2.svg, and background.svg")
+    (OUT_DIR / "namescreen2.svg").write_text(build_namescreen2(), encoding="utf-8")
+    print(
+        "Generated faithful tilemap.svg, tilemap2.svg, background.svg, and namescreen2.svg"
+    )
 
 
 if __name__ == "__main__":

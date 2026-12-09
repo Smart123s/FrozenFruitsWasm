@@ -281,16 +281,19 @@ with sync_playwright() as p:
     page.keyboard.press("Enter")
     page.wait_for_function("window.testExport?.length===175")
     save = bytes(page.evaluate("window.testExport"))
-    assert page.evaluate("window.testFilename") == "savegame.dat" and save.count(0) == 1
+    assert page.evaluate("window.testFilename") == "savegame.dat"
+    assert save[:70].count(0) == 1 and save[140:144] == b"FFW1"
     page.keyboard.press("Escape")
     assert page.evaluate("__frozenUI.mode") == "main"
     assert page.evaluate("__frozenUI.selection") == 2
     page.keyboard.press("Enter")
     assert page.evaluate("__frozenUI.mode") == "saves"
+    # Multi-slot OG save opens the fancy import modal (slots, numbered stars, game toggle, merge).
     fixture = bytearray(b"\x01" * 175)
     fixture[0] = 0
     fixture[34] = 0
     fixture[70] = 0
+    fixture[71] = 0
     page.on("dialog", lambda dialog: dialog.accept())
     page.locator("#save-import").set_input_files(
         {
@@ -299,7 +302,64 @@ with sync_playwright() as p:
             "buffer": bytes(fixture),
         }
     )
+    page.wait_for_function("__frozenUI.saveModalOpen===true")
+    assert page.locator("#save-slots-list .save-slot-btn").count() == 5
+    assert page.locator("#save-slots-list .save-slot-btn .save-star").count() == 175
+    assert page.locator("#save-slots-list #save-merge-btn").count() == 1
+    assert page.locator("#save-game-1").get_attribute("aria-checked") == "true"
+    # Toggle to FF2 via keyboard, press Enter to move to slot selection, then click Merge All Slots (3 stars in FF2).
+    page.keyboard.press("ArrowUp")
+    page.keyboard.press("ArrowRight")
+    assert page.locator("#save-game-2").get_attribute("aria-checked") == "true"
+    page.keyboard.press("Enter")
+    assert page.evaluate("document.activeElement?.dataset?.slot") == "0"
+    page.locator("#save-merge-btn").click()
+    page.wait_for_function("__frozenUI.saveModalOpen===false")
+    assert sum(page.evaluate("__frozenUI.progressByGame[2]")) == 3
+    # Import the same OG save again into FF1 (default) and confirm focused Slot 1 with Enter (2 stars).
+    page.locator("#save-import").set_input_files(
+        {
+            "name": "savegame.dat",
+            "mimeType": "application/octet-stream",
+            "buffer": bytes(fixture),
+        }
+    )
+    page.wait_for_function("__frozenUI.saveModalOpen===true")
+    assert page.locator("#save-game-1").get_attribute("aria-checked") == "true"
+    page.keyboard.press("Enter")
+    page.wait_for_function("__frozenUI.saveModalOpen===false")
     page.wait_for_function("__frozenUI.progress.reduce((a,b)=>a+b,0)===2")
+    assert page.evaluate("__frozenUI.mode") == "main"
+    assert page.evaluate("__frozenUI.progress[34]") == 1
+    # Export WASM dual-game save, reset FF1 progress via saves submenu, then re-import WASM save.
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    assert page.evaluate("__frozenUI.mode") == "saves"
+    page.evaluate("window.testExport = null")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    page.wait_for_function("window.testExport?.length===175")
+    wasm_save = bytes(page.evaluate("window.testExport"))
+    assert wasm_save[:35].count(0) == 2
+    assert wasm_save[35:70].count(0) == 3
+    assert wasm_save[140:144] == b"FFW1"
+    # Reset progress option (index 2 in saves submenu).
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate("__frozenUI.selection") == 2
+    page.keyboard.press("Enter")
+    page.wait_for_function("__frozenUI.progress.reduce((a,b)=>a+b,0)===0")
+    # Re-importing the WASM save restores both FF1 and FF2 without opening the OG modal.
+    page.locator("#save-import").set_input_files(
+        {
+            "name": "savegame.dat",
+            "mimeType": "application/octet-stream",
+            "buffer": wasm_save,
+        }
+    )
+    page.wait_for_function("__frozenUI.progress.reduce((a,b)=>a+b,0)===2")
+    assert page.evaluate("__frozenUI.saveModalOpen") is False
+    assert sum(page.evaluate("__frozenUI.progressByGame[2]")) == 3
     assert page.evaluate("__frozenUI.mode") == "main"
     assert page.evaluate("__frozenUI.progress[34]") == 1
     page.keyboard.press("Enter")

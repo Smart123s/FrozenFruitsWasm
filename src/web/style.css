@@ -139,3 +139,283 @@ canvas {
     font-size: 10px;
   }
 }
+.save-svg-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.save-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: rgba(6, 12, 8, 0.82);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  touch-action: pan-y;
+}
+.save-modal-card {
+  width: min(680px, 100%);
+  max-height: min(92dvh, 820px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  background: linear-gradient(180deg, #1b281f 0%, #121b15 100%);
+  border: 2px solid #597c5e;
+  border-radius: 12px;
+  box-shadow: 0 18px 54px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: #edf4ee;
+  overflow: hidden;
+}
+.save-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.save-modal-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.save-modal-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #fff6a8;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+.save-modal-sub {
+  margin: 0;
+  font-size: 12px;
+  color: #a9c0ad;
+}
+.save-modal-close {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  line-height: 1;
+  border-radius: 8px;
+  background: #233328;
+  border: 1px solid #4d6752;
+  color: #d6e4d8;
+}
+.save-modal-close:hover {
+  background: #314738;
+  color: #fff;
+}
+.save-game-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.save-game-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  text-align: left;
+  background: #1a261e;
+  border: 2px solid #3f5544;
+  border-radius: 10px;
+  color: #d8e5da;
+  transition: border-color 0.12s ease, background 0.12s ease, box-shadow 0.12s ease, transform 0.08s ease;
+}
+.save-game-btn:hover {
+  background: #223227;
+  border-color: #6b8e72;
+}
+.save-game-btn.selected {
+  background: linear-gradient(180deg, #27412e 0%, #1d3223 100%);
+  border-color: #f4c830;
+  box-shadow: 0 0 0 1px rgba(244, 200, 48, 0.45), 0 4px 16px rgba(244, 200, 48, 0.16);
+  color: #fff;
+}
+.save-game-icon {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  image-rendering: pixelated;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.save-game-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.save-game-label {
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.save-game-status {
+  font-size: 11px;
+  color: #9cb5a0;
+}
+.save-game-btn.selected .save-game-status {
+  color: #f6e18b;
+}
+.save-modal-warn {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(244, 196, 48, 0.12);
+  border: 1px solid rgba(244, 196, 48, 0.35);
+  color: #ffe694;
+  font-size: 12px;
+}
+.save-slots-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  padding: 2px 4px 2px 2px;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+.save-slot-btn,
+.save-merge-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 9px 11px;
+  text-align: left;
+  background: #17221b;
+  border: 2px solid #394e3e;
+  border-radius: 10px;
+  color: #e8f1e9;
+  transition: border-color 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
+}
+.save-slot-btn.empty {
+  opacity: 0.6;
+}
+.save-slot-btn:hover,
+.save-merge-btn:hover {
+  background: #203026;
+  border-color: #779f7d;
+  opacity: 1;
+}
+.save-slot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.save-slot-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: #eef6ef;
+}
+.save-slot-count {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #25362a;
+  border: 1px solid #4a6550;
+  color: #cfe0d2;
+}
+.save-slot-count.has-stars {
+  background: rgba(244, 196, 48, 0.16);
+  border-color: rgba(244, 196, 48, 0.5);
+  color: #ffe680;
+}
+.save-stars-grid {
+  display: grid;
+  grid-template-columns: repeat(18, minmax(0, 1fr));
+  gap: 2px;
+}
+.save-star {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  display: block;
+  overflow: visible;
+}
+.save-star.done polygon {
+  fill: url(#ff-star-gold);
+  stroke: #3d2400;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.55));
+}
+.save-star.done text {
+  fill: #241400;
+  font-weight: 800;
+}
+.save-star.todo polygon {
+  fill: #151e18;
+  stroke: #45594b;
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+}
+.save-star.todo text {
+  fill: #6c8172;
+  font-weight: 700;
+}
+.save-modal-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #314436;
+}
+.save-merge-btn {
+  background: linear-gradient(180deg, #213729 0%, #192b20 100%);
+  border-color: #5a8764;
+}
+.save-cancel-btn {
+  align-self: flex-end;
+  padding: 7px 16px;
+  border-radius: 8px;
+  background: #233027;
+  border: 2px solid #485e4d;
+  color: #d6e4d8;
+  font-weight: 600;
+}
+.save-cancel-btn:hover {
+  background: #2f4034;
+  color: #fff;
+}
+.save-modal-card .is-focused,
+.save-modal-card button:focus-visible {
+  outline: none;
+  border-color: #a8f07a !important;
+  box-shadow: 0 0 0 2px rgba(168, 240, 122, 0.55), 0 0 18px rgba(168, 240, 122, 0.22) !important;
+}
+@media (max-width: 560px) {
+  .save-modal-card {
+    padding: 12px;
+    gap: 8px;
+  }
+  .save-game-grid {
+    gap: 6px;
+  }
+  .save-game-btn {
+    padding: 8px;
+    gap: 8px;
+  }
+  .save-game-icon {
+    width: 26px;
+    height: 26px;
+    flex-basis: 26px;
+  }
+  .save-stars-grid {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+}

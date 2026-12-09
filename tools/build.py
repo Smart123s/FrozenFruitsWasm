@@ -28,10 +28,13 @@ GRAPHICS = (
     "namescreen2.png",
     "background.png",
     "skull.png",
+    "favicon.png",
+    "favicon2.png",
 )
 VECTOR_GRAPHICS = (
     "tilemap.svg",
     "tilemap2.svg",
+    "namescreen2.svg",
     "background.svg",
     "skull.svg",
 )

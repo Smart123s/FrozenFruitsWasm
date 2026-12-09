@@ -39,6 +39,7 @@
     atlas,
     bg,
     skull,
+    namescreen = null,
     activeGame = 1,
     atlases = {},
     textureSets = {},
@@ -181,35 +182,281 @@
     ? true
     : Boolean(savedSettings.vibrations);
   delete settings.stretch;
-  function persistProgress() {
-    progressByGame[activeGame] = progress;
-    store(saveKeys[activeGame], progress);
+  const WASM_SAVE_MAGIC = [0x46, 0x46, 0x57, 0x31]; // "FFW1" in Slot 5
+  function persistProgress(g = activeGame) {
+    if (g === activeGame) progressByGame[g] = progress;
+    store(saveKeys[g], progressByGame[g]);
+  }
+  function applyGameProgress(g, next) {
+    const clean = normalized(next);
+    progressByGame[g] = clean;
+    store(saveKeys[g], clean);
+    if (g === activeGame) {
+      progress = clean;
+      if (core) {
+        new Uint8Array(core.memory.buffer, core.save_buffer(), 35).set(
+          progress,
+        );
+      }
+    }
+  }
+  function resetProgress() {
+    const title = activeGame === 2 ? "Frozen Fruits 2" : "Frozen Fruits";
+    if (
+      !confirm(
+        "Reset current progress for " + title +
+          "? Export a save game first if needed.",
+      )
+    ) return;
+    applyGameProgress(activeGame, null);
+    render();
   }
   function save() {
     if (!core || core.get_practice()) return;
     progress = [...new Uint8Array(core.memory.buffer, core.save_buffer(), 35)];
     persistProgress();
   }
-  // Keep the original file format, using only the first of its five records.
+  // Keep the 175-byte original file format: Slot 1 = FF1, Slot 2 = FF2,
+  // and "FFW1" magic in Slot 5 (clamped to empty by the original game).
   function encodeSave() {
-    return Uint8Array.from(
-      { length: 175 },
-      (_, i) => i < 35 && progress[i] ? 0 : 1,
-    );
+    progressByGame[activeGame] = progress;
+    const out = new Uint8Array(175).fill(1);
+    for (let i = 0; i < 35; i++) {
+      out[i] = progressByGame[1][i] ? 0 : 1;
+      out[35 + i] = progressByGame[2][i] ? 0 : 1;
+    }
+    for (let i = 0; i < WASM_SAVE_MAGIC.length; i++) {
+      out[140 + i] = WASM_SAVE_MAGIC[i];
+    }
+    return out;
   }
   function decodeSave(b) {
+    if (
+      b.length === 175 &&
+      WASM_SAVE_MAGIC.every((m, i) => b[140 + i] === m)
+    ) {
+      if (b.subarray(0, 70).some((v) => v !== 0 && v !== 1)) {
+        throw Error("Corrupted Frozen Fruits WASM savegame.dat.");
+      }
+      return {
+        kind: "wasm",
+        games: {
+          1: Array.from(b.subarray(0, 35), (v) => 1 - v),
+          2: Array.from(b.subarray(35, 70), (v) => 1 - v),
+        },
+      };
+    }
     if (![35, 175].includes(b.length) || b.some((v) => v !== 0 && v !== 1)) {
       throw Error(
         "Expected the original 175-byte savegame.dat or a 35-byte record (0/1 completion flags).",
       );
     }
-    return best(
-      Array.from(
-        { length: b.length / 35 },
-        (_, i) => Array.from(b.subarray(i * 35, i * 35 + 35), (v) => 1 - v),
-      ),
+    const slots = Array.from(
+      { length: b.length / 35 },
+      (_, i) => Array.from(b.subarray(i * 35, i * 35 + 35), (v) => 1 - v),
     );
+    return { kind: "og", slots };
   }
+  function mergeSlots(slots) {
+    return Array.from({ length: 35 }, (_, i) => slots.some((s) => s[i]) ? 1 : 0);
+  }
+  const STAR_POINTS =
+    "14,1.9 17.3,10.0 26.0,10.6 19.3,16.2 21.4,24.7 14,20.1 6.6,24.7 8.7,16.2 2.0,10.6 10.7,10.0";
+  let saveModalOpen = false,
+    saveModalSlots = [],
+    saveModalGame = 1,
+    saveModalFocus = 1,
+    saveModalSlotButtons = [];
+  function assetUrl(name) {
+    if (assets.config.embedded && name in assets.config.embedded) {
+      return "data:image/png;base64," + assets.config.embedded[name];
+    }
+    return assets.has(name) ? assets.path(name) : "";
+  }
+  function buildStarsGrid(slot) {
+    const grid = document.createElement("div");
+    grid.className = "save-stars-grid";
+    const ns = "http://www.w3.org/2000/svg";
+    for (let i = 0; i < 35; i++) {
+      const done = Boolean(slot[i]);
+      const svg = document.createElementNS(ns, "svg");
+      svg.setAttribute("viewBox", "0 0 28 28");
+      svg.setAttribute("class", "save-star " + (done ? "done" : "todo"));
+      svg.setAttribute("aria-hidden", "true");
+      const poly = document.createElementNS(ns, "polygon");
+      poly.setAttribute("points", STAR_POINTS);
+      const txt = document.createElementNS(ns, "text");
+      txt.setAttribute("x", "14");
+      txt.setAttribute("y", "15.4");
+      txt.setAttribute("text-anchor", "middle");
+      txt.setAttribute("dominant-baseline", "central");
+      txt.setAttribute("font-size", i >= 9 ? "8.8" : "9.6");
+      txt.setAttribute("font-family", "system-ui, sans-serif");
+      txt.textContent = String(i + 1);
+      svg.appendChild(poly);
+      svg.appendChild(txt);
+      grid.appendChild(svg);
+    }
+    return grid;
+  }
+  function saveModalFocusEl() {
+    if (saveModalFocus === 0) {
+      return saveModalGame === 2 ? $("save-game-2") : $("save-game-1");
+    }
+    if (saveModalFocus >= 1 && saveModalFocus <= saveModalSlotButtons.length) {
+      return saveModalSlotButtons[saveModalFocus - 1];
+    }
+    if (saveModalFocus === saveModalSlotButtons.length + 1) {
+      return $("save-merge-btn");
+    }
+    return $("save-cancel-btn");
+  }
+  function syncSaveModalFocus() {
+    const modal = $("save-modal");
+    for (const el of modal.querySelectorAll(".is-focused")) {
+      el.classList.remove("is-focused");
+    }
+    const target = saveModalFocusEl();
+    if (target) {
+      target.classList.add("is-focused");
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "nearest" });
+    }
+  }
+  function setSaveModalGame(g, playBleep = true) {
+    const next = g === 2 ? 2 : 1;
+    const changed = next !== saveModalGame;
+    saveModalGame = next;
+    for (const num of [1, 2]) {
+      const btn = $("save-game-" + num);
+      const on = saveModalGame === num;
+      btn.classList.toggle("selected", on);
+      btn.setAttribute("aria-checked", on ? "true" : "false");
+    }
+    const existing = tally(progressByGame[saveModalGame]);
+    const warn = $("save-modal-warn");
+    if (existing > 0) {
+      const title = saveModalGame === 2 ? "Frozen Fruits 2" : "Frozen Fruits";
+      warn.textContent =
+        `Importing will replace ${existing}/35 existing levels in ${title}.`;
+      warn.hidden = false;
+    } else {
+      warn.hidden = true;
+    }
+    if (changed && playBleep) playSound("bleep1.wav");
+  }
+  function moveSaveModalFocus(delta) {
+    const total = saveModalSlotButtons.length + 3;
+    saveModalFocus = (saveModalFocus + delta + total) % total;
+    playSound("bleep1.wav");
+    syncSaveModalFocus();
+  }
+  function closeSaveModal(playBleep = true) {
+    if (!saveModalOpen) return;
+    saveModalOpen = false;
+    saveModalSlots = [];
+    saveModalSlotButtons = [];
+    $("save-modal").hidden = true;
+    if (playBleep) playSound("bleep1.wav");
+    cvs.focus({ preventScroll: true });
+  }
+  function commitSaveModal(nextProgress) {
+    playSound("bleep10.wav");
+    applyGameProgress(saveModalGame, nextProgress);
+    closeSaveModal(false);
+    setMode("main", 0);
+  }
+  function activateSaveModalFocus() {
+    if (saveModalFocus === 0) {
+      setSaveModalGame(saveModalGame, false);
+      playSound("bleep10.wav");
+      saveModalFocus = 1;
+      syncSaveModalFocus();
+      return;
+    }
+    const el = saveModalFocusEl();
+    if (el) el.click();
+  }
+  function openSaveModal(slots) {
+    saveModalSlots = slots;
+    saveModalSlotButtons = [];
+    const icon1 = assetUrl("favicon.png"), icon2 = assetUrl("favicon2.png");
+    if (icon1) $("save-game-icon-1").src = icon1;
+    if (icon2) $("save-game-icon-2").src = icon2;
+    $("save-game-status-1").textContent =
+      `Current: ${tally(progressByGame[1])}/35`;
+    $("save-game-status-2").textContent =
+      `Current: ${tally(progressByGame[2])}/35`;
+    const list = $("save-slots-list");
+    list.textContent = "";
+    let bestIdx = 0, bestCount = -1;
+    slots.forEach((slot, idx) => {
+      const count = tally(slot);
+      if (count > bestCount) {
+        bestCount = count;
+        bestIdx = idx;
+      }
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "save-slot-btn" + (count === 0 ? " empty" : "");
+      btn.dataset.slot = String(idx);
+      const head = document.createElement("div");
+      head.className = "save-slot-head";
+      const name = document.createElement("span");
+      name.className = "save-slot-name";
+      name.textContent = `Slot ${idx + 1}`;
+      const badge = document.createElement("span");
+      badge.className = "save-slot-count" + (count > 0 ? " has-stars" : "");
+      badge.textContent = `${count} / 35`;
+      head.appendChild(name);
+      head.appendChild(badge);
+      btn.appendChild(head);
+      btn.appendChild(buildStarsGrid(slot));
+      btn.addEventListener("click", () => commitSaveModal(slot));
+      list.appendChild(btn);
+      saveModalSlotButtons.push(btn);
+    });
+    const merged = mergeSlots(slots);
+    const mergedCount = tally(merged);
+    const mergeBtn = document.createElement("button");
+    mergeBtn.type = "button";
+    mergeBtn.id = "save-merge-btn";
+    mergeBtn.className = "save-merge-btn";
+    const mHead = document.createElement("div");
+    mHead.className = "save-slot-head";
+    const mName = document.createElement("span");
+    mName.className = "save-slot-name";
+    mName.textContent = "Merge All Slots";
+    const mBadge = document.createElement("span");
+    mBadge.className = "save-slot-count has-stars";
+    mBadge.textContent = `${mergedCount} / 35`;
+    mHead.appendChild(mName);
+    mHead.appendChild(mBadge);
+    mergeBtn.appendChild(mHead);
+    mergeBtn.appendChild(buildStarsGrid(merged));
+    mergeBtn.onclick = () => commitSaveModal(merged);
+    list.appendChild(mergeBtn);
+    saveModalOpen = true;
+    setSaveModalGame(activeGame, false);
+    saveModalFocus = bestIdx + 1;
+    $("save-modal").hidden = false;
+    syncSaveModalFocus();
+  }
+  $("save-game-1").onclick = () => {
+    saveModalFocus = 0;
+    setSaveModalGame(1, true);
+    syncSaveModalFocus();
+  };
+  $("save-game-2").onclick = () => {
+    saveModalFocus = 0;
+    setSaveModalGame(2, true);
+    syncSaveModalFocus();
+  };
+  $("save-cancel-btn").onclick = () => closeSaveModal(true);
+  $("save-modal-close").onclick = () => closeSaveModal(true);
+  $("save-modal").addEventListener("click", (e) => {
+    if (e.target === $("save-modal")) closeSaveModal(true);
+  });
   function exportSave() {
     const a = document.createElement("a"),
       u = URL.createObjectURL(
@@ -225,14 +472,30 @@
   async function importSave(file) {
     if (!file) return;
     try {
-      const next = decodeSave(new Uint8Array(await file.arrayBuffer()));
+      const decoded = decodeSave(new Uint8Array(await file.arrayBuffer()));
+      if (decoded.kind === "wasm") {
+        if (
+          (tally(progressByGame[1]) || tally(progressByGame[2])) &&
+          !confirm(
+            "Replace current progress for Frozen Fruits 1 and 2 with this savegame.dat?",
+          )
+        ) return;
+        applyGameProgress(1, decoded.games[1]);
+        applyGameProgress(2, decoded.games[2]);
+        setMode("main", 0);
+        return;
+      }
+      const nonEmpty = decoded.slots.filter((s) => tally(s) > 0);
+      if (nonEmpty.length > 1) {
+        openSaveModal(decoded.slots);
+        return;
+      }
+      const next = nonEmpty[0] || normalized(null);
       if (
         tally(progress) &&
         !confirm("Replace current progress with this savegame.dat?")
       ) return;
-      progress = next;
-      new Uint8Array(core.memory.buffer, core.save_buffer(), 35).set(progress);
-      persistProgress();
+      applyGameProgress(activeGame, next);
       setMode("main", 0);
     } catch (e) {
       console.warn("Load failed:", e.message);
@@ -813,7 +1076,8 @@
     label("------------", 19, 30);
     row("import save", 19, 58, 0);
     row("export save", 19, 78, 1);
-    row("back", 19, 118, 2);
+    row("reset progress", 19, 98, 2);
+    row("back", 19, 138, 3);
   }
   function soundMenuMain() {
     panel(0, 0, 7, 7);
@@ -1026,6 +1290,22 @@
     }
     glr.setView(worldMargin, worldMarginY, 1, 1);
     if (room <= 3) hud();
+    if (activeGame === 2 && mode === "game" && namescreen && room >= 5 && room <= 39) {
+      const creator = FF2_CREATORS[room - 5];
+      if (creator !== undefined) {
+        glr.quad(
+          "namescreen",
+          viewW - 300,
+          viewH - 20,
+          290,
+          17,
+          0,
+          creator * 17,
+          290,
+          17,
+        );
+      }
+    }
     if (mode === "game" && core.get_waiting()) {
       let bob = 3 -
         12 * Math.abs((titleAge * (1000 / 15) * .5 / 12) % 1 - .5);
@@ -1414,6 +1694,9 @@
       },
       bg: rasterizeBg(initS),
       skull: assets.rasterize(vectorSources.skull, initS),
+      namescreen: vectorSources.namescreen
+        ? assets.rasterize(vectorSources.namescreen, initS)
+        : null,
       scale: initS,
     };
     if (desired > initS) scheduleVectorRefresh(true, true);
@@ -1446,6 +1729,9 @@
           nextTick(() => {
             if (job !== vectorJob || settings.textures !== "vector") return;
             newBg = rasterizeBg(s);
+            const newNameScreen = vectorSources.namescreen
+              ? assets.rasterize(vectorSources.namescreen, s)
+              : null;
             vectorScale = s;
             textureSets.vector = {
               atlases: {
@@ -1454,6 +1740,7 @@
               },
               bg: newBg,
               skull: newSkull,
+              namescreen: newNameScreen,
               scale: s,
             };
             vectorTargetScale = 0;
@@ -1464,12 +1751,42 @@
       });
     }, soon ? 40 : 180);
   }
+  // Original Frozen Fruits 2 level-to-creator index table (0x415288, rooms 5..39).
+  const FF2_CREATORS = [
+    8, 5, 0, 0, 12, 2, 5, 14, 8, 15, 4, 6, 0, 11, 5, 1, 3, 13, 5, 6, 2, 12, 0,
+    6, 8, 2, 10, 4, 6, 9, 4, 15, 7, 6, 15,
+  ];
+  function keyNameScreen(image) {
+    if (!image) return null;
+    const w = image.naturalWidth || image.width || 290,
+      h = image.naturalHeight || image.height || 272;
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const g = c.getContext("2d");
+    g.drawImage(image, 0, 0, w, h);
+    const id = g.getImageData(0, 0, w, h), d = id.data;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i] === 196 && d[i + 1] === 215 && d[i + 2] === 255) d[i + 3] = 0;
+    }
+    g.putImageData(id, 0, 0);
+    return c;
+  }
   function syncGPUTextures() {
     if (!glr || !atlas || !bg || !skull) return;
     const linear = settings.textures !== "original";
     glr.uploadTexture("atlas", atlas, 463, 449, linear);
     glr.uploadTexture("bg", bg, 396, 360, linear);
     glr.uploadTexture("skull", skull, 165, 150, linear);
+    if (namescreen) {
+      glr.uploadTexture(
+        "namescreen",
+        namescreen,
+        290,
+        272,
+        settings.textures === "vector" && !!vectorSources?.namescreen,
+      );
+    }
   }
   function applyTextures() {
     if (settings.textures === "vector") {
@@ -1493,6 +1810,7 @@
     atlas = atlases[activeGame];
     bg = pack.bg;
     skull = pack.skull;
+    namescreen = pack.namescreen || textureSets.original?.namescreen || null;
     syncGPUTextures();
     dirty = true;
   }
@@ -1556,7 +1874,8 @@
     if (mode === "saves") {
       if (i === 0) $("save-import").click();
       else if (i === 1) exportSave();
-      else if (i === 2) setMode("main", 2);
+      else if (i === 2) resetProgress();
+      else if (i === 3) setMode("main", 2);
       return;
     }
     if (mode === "sound") {
@@ -1598,7 +1917,9 @@
         ? 9
         : mode === "pause" || mode === "death"
         ? 8
-        : mode === "saves" || mode === "sound"
+        : mode === "saves"
+        ? 3
+        : mode === "sound"
         ? 2
         : 0;
     selection = low + (selection - low + d + hi - low + 1) % (hi - low + 1);
@@ -1957,29 +2278,45 @@
       unlockAudio();
     }
     if (viewEdge) fullscreen();
-    if (xEdge || yEdge) toggleTextures(1);
-    if (mode === "game") {
-      if (menuEdge) {
-        setPadMask(0);
-        pause();
-      } else {
-        setPadMask((left ? 1 : 0) | (right ? 2 : 0) | (padThrustHeld ? 4 : 0));
-      }
-      for (const k in padRepeat) padRepeat[k] = 0;
-    } else {
+    if (saveModalOpen) {
       setPadMask(0);
-      if (stepPadRepeat("up", up, dt)) moveSelection(-1);
-      if (stepPadRepeat("down", down, dt)) moveSelection(1);
-      if (stepPadRepeat("left", left, dt)) adjustMenuSetting(-1);
-      if (stepPadRepeat("right", right, dt)) adjustMenuSetting(1);
-      if (aEdge) activate();
-      else if (bEdge || menuEdge) {
-        if (mode === "pause") setMode("game");
-        else if (mode === "saves") setMode("main", 2);
-        else if (mode === "sound") setMode(submenuParent, 5);
-        else if (mode === "instructions" || mode === "quit") {
-          setMode("main");
-          tryMusic();
+      if (stepPadRepeat("up", up, dt)) moveSaveModalFocus(-1);
+      if (stepPadRepeat("down", down, dt)) moveSaveModalFocus(1);
+      if (stepPadRepeat("left", left, dt) && saveModalFocus === 0) {
+        setSaveModalGame(1, true);
+        syncSaveModalFocus();
+      }
+      if (stepPadRepeat("right", right, dt) && saveModalFocus === 0) {
+        setSaveModalGame(2, true);
+        syncSaveModalFocus();
+      }
+      if (aEdge) activateSaveModalFocus();
+      else if (bEdge || menuEdge) closeSaveModal(true);
+    } else {
+      if (xEdge || yEdge) toggleTextures(1);
+      if (mode === "game") {
+        if (menuEdge) {
+          setPadMask(0);
+          pause();
+        } else {
+          setPadMask((left ? 1 : 0) | (right ? 2 : 0) | (padThrustHeld ? 4 : 0));
+        }
+        for (const k in padRepeat) padRepeat[k] = 0;
+      } else {
+        setPadMask(0);
+        if (stepPadRepeat("up", up, dt)) moveSelection(-1);
+        if (stepPadRepeat("down", down, dt)) moveSelection(1);
+        if (stepPadRepeat("left", left, dt)) adjustMenuSetting(-1);
+        if (stepPadRepeat("right", right, dt)) adjustMenuSetting(1);
+        if (aEdge) activate();
+        else if (bEdge || menuEdge) {
+          if (mode === "pause") setMode("game");
+          else if (mode === "saves") setMode("main", 2);
+          else if (mode === "sound") setMode(submenuParent, 5);
+          else if (mode === "instructions" || mode === "quit") {
+            setMode("main");
+            tryMusic();
+          }
         }
       }
     }
@@ -2098,6 +2435,29 @@
       heldThrust.add(code);
     }
     unlockAudio();
+    if (saveModalOpen) {
+      if (code === "ArrowUp" || code === "Numpad8") {
+        e.preventDefault();
+        moveSaveModalFocus(-1);
+      } else if (code === "ArrowDown" || code === "Numpad2") {
+        e.preventDefault();
+        moveSaveModalFocus(1);
+      } else if (
+        (code === "ArrowLeft" || code === "ArrowRight") &&
+        saveModalFocus === 0
+      ) {
+        e.preventDefault();
+        setSaveModalGame(code === "ArrowRight" ? 2 : 1, true);
+        syncSaveModalFocus();
+      } else if ((code === "Enter" || code === "Space") && !e.repeat) {
+        e.preventDefault();
+        activateSaveModalFocus();
+      } else if ((isBackCode(code) || code === "Backspace") && !e.repeat) {
+        e.preventDefault();
+        closeSaveModal(true);
+      }
+      return;
+    }
     if ((code === "KeyF" || keyLower === "f") && !e.repeat) {
       e.preventDefault();
       fullscreen();
@@ -2167,16 +2527,7 @@
       selection === 0
     ) {
       e.preventDefault();
-      if (
-        confirm("Reset current progress? Export a save game first if needed.")
-      ) {
-        progress = normalized(null);
-        new Uint8Array(core.memory.buffer, core.save_buffer(), 35).set(
-          progress,
-        );
-        persistProgress();
-        render();
-      }
+      resetProgress();
     }
   });
   addEventListener("keyup", (e) => {
@@ -2318,11 +2669,13 @@
   });
   for (const name of ["touchstart", "touchmove"]) {
     stage.addEventListener(name, (e) => {
+      if (saveModalOpen) return;
       e.preventDefault();
     }, { passive: false });
   }
   for (const name of ["contextmenu", "selectstart"]) {
     stage.addEventListener(name, (e) => {
+      if (saveModalOpen) return;
       e.preventDefault();
     });
   }
@@ -2332,14 +2685,20 @@
   // Pause on visibility loss even if a touch is held; never leave stuck inputs.
   addEventListener("pagehide", clearTouches);
   try {
-    let [w, a, a2, b, k, va, va2, vb, vk, hdPack] = await Promise.all([
+    let [w, a, a2, b, k, ns2, va, va2, vns2, vb, vk, hdPack] = await Promise.all([
       assets.get("game.wasm").then((b) => WebAssembly.instantiate(b, {})),
       img("tilemap.png"),
       img("tilemap2.png"),
       img("background.png"),
       img("skull.png"),
+      assets.has("namescreen2.png")
+        ? img("namescreen2.png")
+        : Promise.resolve(null),
       img("tilemap.svg"),
       img("tilemap2.svg"),
+      assets.has("namescreen2.svg")
+        ? img("namescreen2.svg")
+        : Promise.resolve(null),
       img("background.svg"),
       img("skull.svg"),
       hasHD
@@ -2354,6 +2713,7 @@
       assets.get("levels2.bin"),
       Promise.all(assets.config.effects.map((n) => assets.get(n))),
     ]);
+    const origNameScreen = keyNameScreen(ns2);
     core = w.instance.exports;
     renderBufView = new Float32Array(
       core.memory.buffer,
@@ -2366,9 +2726,20 @@
       settings.game = activeGame;
       progress = progressByGame[activeGame];
     }
-    vectorSources = { atlases: { 1: va, 2: va2 }, bg: vb, skull: vk };
+    vectorSources = {
+      atlases: { 1: va, 2: va2 },
+      bg: vb,
+      skull: vk,
+      namescreen: vns2,
+    };
     textureSets = {
-      original: { atlases: { 1: a, 2: a2 }, bg: b, skull: k, scale: 1 },
+      original: {
+        atlases: { 1: a, 2: a2 },
+        bg: b,
+        skull: k,
+        namescreen: origNameScreen,
+        scale: 1,
+      },
     };
     if (hdPack) {
       textureSets.hd = {
@@ -2447,6 +2818,12 @@
       },
       get progress() {
         return [...progress];
+      },
+      get progressByGame() {
+        return { 1: [...progressByGame[1]], 2: [...progressByGame[2]] };
+      },
+      get saveModalOpen() {
+        return saveModalOpen;
       },
       get backend() {
         return music?.ready ? "slopgs" : "none";

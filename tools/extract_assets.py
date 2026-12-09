@@ -225,6 +225,19 @@ def _key_tilemap(path):
     rgba.save(path)
 
 
+def _key_namescreen(path):
+    # Key #C4D7FF transparency on Frozen Fruits 2's map creator strip (DDSetColorKey 0x00ffd7c4).
+    im = Image.open(path).convert("RGB")
+    rgba = im.convert("RGBA")
+    rgba.putdata(
+        [
+            (r, g, b, 0 if (r, g, b) == (196, 215, 255) else 255)
+            for r, g, b in im.getdata()
+        ]
+    )
+    rgba.save(path)
+
+
 def extract_game(installer_path, out, game=1, offline=False):
     key = "installer" if game == 1 else "installer2"
     installer = ensure_installer(installer_path, offline, key=key)
@@ -305,6 +318,8 @@ def extract_game(installer_path, out, game=1, offline=False):
     )
     Image.open(io.BytesIO(ico)).convert("RGBA").save(out / "favicon.png")
     _key_tilemap(out / "tilemap.png")
+    if game == 2 and (out / "namescreen.png").is_file():
+        _key_namescreen(out / "namescreen.png")
     assert (out / "levels.bin").stat().st_size == 39 * 481
 
 
