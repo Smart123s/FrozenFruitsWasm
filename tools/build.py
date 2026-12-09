@@ -189,6 +189,20 @@ def compile_engines(args, work):
     return game, synth, src
 
 
+def read_asset(name, path):
+    data = path.read_bytes()
+    if name == "levels.bin":
+        # Frozen Fruits 1.4.1 clears these tiles after reading its level resource.
+        levels = bytearray(data)
+        for column, row in (
+            (9, 4), (9, 9), (19, 9), (15, 11), (15, 13),
+            (17, 14), (5, 15), (17, 15), (19, 15),
+        ):
+            levels[38 * 481 + row * 24 + column] = 34
+        return bytes(levels)
+    return data
+
+
 def package(args, game, synth, slopgs):
     web = ROOT / "src/web"
     page = (web / "page.html").read_text()
@@ -227,7 +241,7 @@ def package(args, game, synth, slopgs):
         dest = ROOT / "dist/single"
         shutil.rmtree(dest, ignore_errors=True)
         embedded = {
-            n: base64.b64encode(p.read_bytes()).decode("ascii")
+            n: base64.b64encode(read_asset(n, p)).decode("ascii")
             for n, p in sources.items()
         }
         html = page.replace(
@@ -258,7 +272,7 @@ def package(args, game, synth, slopgs):
         dest = ROOT / "dist/site"
         shutil.rmtree(dest, ignore_errors=True)
         for n, p in sources.items():
-            write(dest / paths[n], p.read_bytes())
+            write(dest / paths[n], read_asset(n, p))
         for n in scripts:
             write(dest / "js" / n, (web / n).read_bytes())
         write(dest / "favicon.png", favicon)

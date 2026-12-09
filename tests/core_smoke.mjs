@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import assert from "node:assert/strict";
 const root = new URL("../", import.meta.url),
-  data = fs.readFileSync(new URL(".cache/assets/levels/levels.bin", root)),
+  data = fs.readFileSync(new URL("dist/site/assets/levels/levels.bin", root)),
   wasm = await WebAssembly.compile(
     fs.readFileSync(new URL("dist/site/assets/game.wasm", root)),
   );
@@ -84,6 +84,9 @@ for (let r = 1; r <= 35; r++) {
     );
   }
 }
+c.practice_room(35);
+assert.equal(c.get_fruits(), 21, "the original starts its final room with 21 fruits");
+assert.equal(c.enemy_count(), 4, "the original starts its final room with four sparks");
 const off = (14 - 1) * 481,
   tick = (n, k = 0) => {
     for (let i = 0; i < n; i++) c.tick(k, 1 / 120);
