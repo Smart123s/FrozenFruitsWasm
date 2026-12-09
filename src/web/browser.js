@@ -38,7 +38,7 @@
     worldMarginY = 0,
     hitOffset = 0,
     hitOffsetY = 0;
-  const heldThrust = new Set(), touchPointers = new Map();
+  const heldKeys = new Set(), touchPointers = new Map();
   let core,
     atlas,
     bg,
@@ -1601,7 +1601,7 @@
     if (!isTitleMode(mode) && isTitleMode(m)) resetMenuBg();
     mode = m;
     selection = s;
-    keys = m === "game" && heldThrust.size ? 4 : 0;
+    keys = m === "game" ? keyboardMask() : 0;
     pad = m === "game" && padThrustHeld ? 4 : 0;
     if (m !== "game") setPadSteer(0);
     clearTouches();
@@ -2522,6 +2522,11 @@
     if (isTV && (code === "Enter" || code === "MediaPlay")) return 4;
     return 0;
   }
+  function keyboardMask() {
+    let mask = 0;
+    for (const code of heldKeys) mask |= gameBit(code);
+    return mask;
+  }
   addEventListener("keydown", (e) => {
     if (
       !core || e.target instanceof HTMLSelectElement ||
@@ -2529,9 +2534,7 @@
     ) return;
     const code = eventCode(e), keyLower = e.key?.toLowerCase();
     const bit = gameBit(code);
-    if (bit === 4) {
-      heldThrust.add(code);
-    }
+    if (bit) heldKeys.add(code);
     unlockAudio();
     hideFullscreenCursor();
     if (saveModalOpen) {
@@ -2633,16 +2636,15 @@
   addEventListener("keyup", (e) => {
     const code = eventCode(e);
     const bit = gameBit(code);
-    heldThrust.delete(code);
+    heldKeys.delete(code);
     if (bit) {
-      if (bit === 4 && heldThrust.size) keys |= 4;
-      else keys &= ~bit;
+      keys = mode === "game" ? keyboardMask() : 0;
       if (bit === 4) syncStartInput();
     }
   });
   addEventListener("blur", () => {
     windowFocused = false;
-    heldThrust.clear();
+    heldKeys.clear();
     keys = 0;
     pad = 0;
     setPadSteer(0);

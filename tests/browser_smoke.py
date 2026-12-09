@@ -458,6 +458,15 @@ with sync_playwright() as p:
         page.wait_for_timeout(600)
         y1 = page.evaluate("__frozenCore.get_y()")
         distances.append(y1 - y0)
+        if speed == 80:
+            page.keyboard.down("ArrowRight")
+            page.keyboard.down("Numpad6")
+            page.wait_for_function("__frozenCore.get_vx() > 150")
+            page.keyboard.up("Numpad6")
+            page.wait_for_timeout(120)
+            assert page.evaluate("__frozenCore.get_vx()") > 150
+            page.keyboard.up("ArrowRight")
+            page.wait_for_function("__frozenCore.get_vx() === 0")
         page.keyboard.press("p")
         assert page.evaluate("__frozenUI.mode") == "pause"
         for _ in range(3):
