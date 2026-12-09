@@ -76,6 +76,14 @@ try {
   assert.equal(c.get_status(), 0, "the new colour survives the side skull");
   assert.equal(c.get_map(10 * 24 + 11), 15, "the skull remains intact");
 
+  levels.fill(34, 0, 480);
+  c.select_hub(1);
+  c.test_ball(205, 465, -100, 1, 0, 0);
+  c.tick(0, 0);
+  assert.equal(c.get_room(), 1);
+  assert.equal(c.get_ball_tile(), 36, "a side impact does not start tube entry");
+  assert.ok(c.get_vx() > 0, "the ball bounces away from the tube");
+
   console.log("PASS: original ball collision behavior");
 } finally {
   fs.rmSync(out, { force: true });

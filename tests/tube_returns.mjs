@@ -143,7 +143,14 @@ try {
     c.test_hub(n);
     assert.equal(c.get_room(), h);
     c.get_events();
-    assert.equal(c.test_tube(n), 2);
+    c.test_tube(n);
+    c.tick(0, 0);
+    assert.equal(c.get_room(), h, "the tube starts its entry animation in the hub");
+    assert.equal(c.get_ball_tile(), 111, "start at the first tube animation frame");
+    tick(20);
+    assert.equal(c.get_room(), h, "the tube does not load the room instantly");
+    assert.ok(c.get_ball_tile() > 111 && c.get_ball_tile() <= 116);
+    for (let i = 0; i < 20 && c.get_room() === h; i++) tick(1);
     assert.equal(
       c.get_events() & 64,
       0,
@@ -172,7 +179,9 @@ try {
     // Leave-level flow returns below the same tube without awarding a star.
     solved.fill(0);
     c.test_hub(n);
-    assert.equal(c.test_tube(n), 2);
+    c.test_tube(n);
+    for (let i = 0; i < 40 && c.get_room() === h; i++) tick(1);
+    assert.equal(c.get_room(), n + 5);
     c.leave_room();
     assert.equal(c.get_room(), h);
     assert.equal(c.get_x(), tx * 33 + 10);

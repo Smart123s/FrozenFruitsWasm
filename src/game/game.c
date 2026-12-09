@@ -42,7 +42,8 @@ static int ec, pc, room, hub, retx, rety, colour, bomb, fruits, status, events,
    1=wait for release, 0=running. All fresh loads start in state 3. */
 static int startwait;
 static int oldswitch = -1, hitice, bombcolour;
-static float bombclock, winx, winy;
+static int entering_tube = -1;
+static float bombclock, winx, winy, tube_time;
 static float x, y, prev_x, prev_y, vx, vy, delay, clockt, iceSpeed, steerLock,
     noSteer, analog_steer;
 static u32 rng = 937;
@@ -97,6 +98,7 @@ static void put(int tx, int ty, int t) {
 /* The original normalized timestep is elapsed milliseconds / 15.
    Recovered from 40306e-403240, 4047b0-404908 and 4034d5-403554. */
 #define UNIT (1000.f / 15.f)
+static int tube_frame(void) { return (int)(tube_time * UNIT / 3.f); }
 static void fragment(float px, float py, int tile, int sx, int sy, int w, int h,
                      float dx, float dy, float g) {
   int j = pc++ % 160;
@@ -144,6 +146,7 @@ static void load(int r, int sx, int sy) {
     return;
   room = r;
   startwait = 3;
+  entering_tube = -1;
   ec = 0;
   pc = 0;
   for (int i = 0; i < 160; i++)
@@ -288,10 +291,10 @@ static void touch_switch(BallHit hit) {
   }
   oldswitch = idx;
 }
-static int contact(BallHit hit) {
+static void contact(BallHit hit) {
   int tx = hit.tx, ty = hit.ty, t = get(tx, ty);
   if (between(t, 28, 33))
-    return 1;
+    return;
   if (isfruit(t)) {
     if (t == 27 || t - 21 == colour || bomb) {
       if (bomb)
@@ -299,34 +302,26 @@ static int contact(BallHit hit) {
       smash(tx, ty);
       complete();
     }
-    return 1;
+    return;
   }
   if (between(t, 14, 20)) {
     if (t == 14 || t - 15 == colour || bomb) {
       smash(tx, ty);
       die();
     }
-    return 1;
+    return;
   }
   if (t == 56) {
     smash(tx, ty);
     bomb = 1;
     bombcolour = (randn() >> 16) % 6;
     bombclock = 0;
-    return 1;
+    return;
   }
   if (t == 57) {
     bomb = 0;
     hitice = 1;
-    return 1;
-  }
-  if (t == 101 || t == 102) {
-    int n = tubeid(tx, ty);
-    if (n >= 0 && invuln == 0) {
-      enter(n);
-      return 2;
-    }
-    return 1;
+    return;
   }
   if (between(t, 104, 110)) {
     if (countstars() >= gates[t - 104]) {
@@ -336,16 +331,15 @@ static int contact(BallHit hit) {
       }
       events |= 256;
     }
-    return 1;
+    return;
   }
   if (bomb && t == 13) {
     bomb = 0;
     smash(tx, ty);
-    return 1;
+    return;
   }
   if (bomb && t >= 13 && t < 83 && !pass(t))
     bomb = 0;
-  return !pass(t);
 }
 static BallHit sample_ball(int tx, int ty, int *gravity_pads) {
   int tile = get(tx, ty);
@@ -553,7 +547,11 @@ EXPORT int get_fruits(void) { return fruits; }
 EXPORT int get_colour(void) { return colour; }
 EXPORT int get_bomb(void) { return bomb; }
 EXPORT int get_ball_tile(void) {
-  return status ? -1 : ice ? 41 : 35 + (bomb ? bombcolour : colour);
+  if (status)
+    return -1;
+  if (entering_tube >= 0)
+    return 111 + tube_frame();
+  return ice ? 41 : 35 + (bomb ? bombcolour : colour);
 }
 EXPORT int get_death_ready(void) { return status == 1 && delay <= 0; }
 EXPORT float get_win_x(void) { return winx; }
@@ -707,8 +705,10 @@ EXPORT int build_render_list(float alpha, int snap) {
   if (bt >= 0) {
     float bx = ab(x - prev_x) > 60.f ? x : lerp_f(prev_x, x, al);
     float by = ab(y - prev_y) > 60.f ? y : lerp_f(prev_y, y, al);
-    push_quad(&n, pos_f(bx - 10.f, snap), pos_f(by - 9.f, snap), 20.f, 20.f,
-              (float)((bt % 14) * TW), (float)((bt / 14) * TH), 20.f, 20.f);
+    float width = entering_tube >= 0 ? TW : 20.f;
+    float height = entering_tube >= 0 ? TH : 20.f;
+    push_quad(&n, pos_f(bx - 10.f, snap), pos_f(by - 9.f, snap), width, height,
+              (float)((bt % 14) * TW), (float)((bt / 14) * TH), width, height);
   }
   render_atlas_n = n - start;
   return n;
@@ -809,6 +809,16 @@ EXPORT void tick(int keys, float dt) {
       update_enemies(dt);
     return;
   }
+  if (entering_tube >= 0) {
+    float centre = (tubex[entering_tube] - 1) * TW + 18.f;
+    x += clamp(centre - x, -dt * UNIT, dt * UNIT);
+    tube_time += dt;
+    if (tube_frame() >= 6)
+      enter(entering_tube);
+    else
+      update_enemies(dt);
+    return;
+  }
   float dir = (keys & 2 ? 1.f : 0.f) - (keys & 1 ? 1.f : 0.f);
   if (dir == 0.f)
     dir = analog_steer;
@@ -859,7 +869,8 @@ EXPORT void tick(int keys, float dt) {
     if (between(hits[i].tile, 28, 33))
       touch_switch(hits[i]);
   for (int i = 0; i < BALL_SIDES; i++) {
-    if (contact(hits[i]) == 2 || status == 1)
+    contact(hits[i]);
+    if (status == 1)
       return;
     if (pass(hits[i].tile) && !edges[i])
       continue;
@@ -889,6 +900,11 @@ EXPORT void tick(int keys, float dt) {
   if (gravity_pads)
     vy = gravity_pads & 2 ? 1 : -1;
   teleport(centre);
+  /* The top probe reaches the underside of a tube and starts its animation. */
+  if (invuln == 0 && between(hits[TOP].tile, 101, 102)) {
+    entering_tube = tubeid(hits[TOP].tx, hits[TOP].ty);
+    tube_time = 0;
+  }
   if (oldswitch >= 0 && ab((oldswitch % W) * TW + 16 - x) > 36)
     oldswitch = -1;
   else if (oldswitch >= 0 && ab((oldswitch / W) * TH + 15 - y) > 36)
