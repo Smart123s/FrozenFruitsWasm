@@ -67,9 +67,7 @@ window.FrozenEditor = (() => {
   function create(host) {
     const $ = (id) => document.getElementById(id);
     const root = $("editor"), cvs = $("editor-canvas"), g = cvs.getContext("2d");
-    cvs.width = W * TW;
-    cvs.height = H * TH;
-    g.imageSmoothingEnabled = false;
+    let canvasScale = 0;
     const read = (k, d) => {
       try {
         return JSON.parse(localStorage.getItem(k)) ?? d;
@@ -86,6 +84,8 @@ window.FrozenEditor = (() => {
       }
     };
     let prefs = { tool: "draw", tile: WALL, grid: true, ...read(prefsKey, {}) };
+    const modes = host.textureModes();
+    if (!modes.includes(prefs.textures)) prefs.textures = host.defaultTextures();
     let doc = null, // { id, name, game, data: Uint8Array(481) }
       open = false,
       undo = [],
@@ -148,24 +148,50 @@ window.FrozenEditor = (() => {
     }
 
     // ---- Rendering ----
-    function images() {
-      const im = host.images();
-      return { atlas: im.atlas[doc.game] || im.atlas[1], bg: im.bg };
+    // Textures: "original" draws the bitmap sheets pixel for pixel; "vector"
+    // (and "hd") draw sheets rasterized at `scale`, into canvases whose
+    // backing store is `scale` times their logical size.
+    const smooth = () => prefs.textures !== "original";
+    function images(scale = 1) {
+      return host.images(prefs.textures, scale, doc.game);
     }
+    // Size a canvas for w x h logical pixels at resolution k, and scale its
+    // context so all drawing stays in logical (tile) coordinates.
+    function sizeCanvas(c, w, h, k) {
+      if (c.width !== w * k || c.height !== h * k) {
+        c.width = w * k;
+        c.height = h * k;
+      }
+      const ctx = c.getContext("2d");
+      ctx.setTransform(k, 0, 0, k, 0, 0);
+      ctx.imageSmoothingEnabled = smooth();
+      ctx.imageSmoothingQuality = "high";
+      return ctx;
+    }
+    function smallScale() {
+      return smooth() ? Math.min(4, Math.max(2, Math.ceil(window.devicePixelRatio || 1))) : 1;
+    }
+    function mainScale() {
+      if (!smooth()) return 1;
+      const w = cvs.getBoundingClientRect().width || W * TW;
+      return Math.min(4, Math.max(1, Math.ceil(w * (window.devicePixelRatio || 1) / (W * TW))));
+    }
+    const blit = (ctx, img, s, sx, sy, sw, sh, dx, dy, dw, dh) =>
+      ctx.drawImage(img, sx * s, sy * s, sw * s, sh * s, dx, dy, dw, dh);
     function drawTile(ctx, im, t, x, y, i) {
       const tx = i % W, ty = (i / W) | 0;
       const bn = t >= 85 && t <= 100 ? t - 85 : doc.data[N] & 15;
-      ctx.drawImage(im.bg, (bn % 4) * 99 + (tx % 3) * TW, ((bn / 4) | 0) * 90 + (ty % 3) * TH, TW, TH, x, y, TW, TH);
+      blit(ctx, im.bg, im.bgScale, (bn % 4) * 99 + (tx % 3) * TW, ((bn / 4) | 0) * 90 + (ty % 3) * TH, TW, TH, x, y, TW, TH);
       if (t === EMPTY || (t >= 85 && t <= 100)) return;
       const atlasTile = (s, w = TW) =>
-        ctx.drawImage(im.atlas, (s % 14) * TW, ((s / 14) | 0) * TH, w, TH, x, y, w, TH);
+        blit(ctx, im.atlas, im.scale, (s % 14) * TW, ((s / 14) | 0) * TH, w, TH, x, y, w, TH);
       if (t === 42 || t === 44) atlasTile(t, 44);
       else if (t === 58) {
         atlasTile(58);
         atlasTile(65);
       } else if (t >= 73 && t <= 77) atlasTile(73);
       else if (t >= 35 && t <= 40) {
-        ctx.drawImage(im.atlas, (t % 14) * TW, ((t / 14) | 0) * TH, 20, 20, x + 6, y + 5, 20, 20);
+        blit(ctx, im.atlas, im.scale, (t % 14) * TW, ((t / 14) | 0) * TH, 20, 20, x + 6, y + 5, 20, 20);
       } else atlasTile(t);
     }
     function arrow(ctx, x, y, dir) {
@@ -197,15 +223,14 @@ window.FrozenEditor = (() => {
       ctx.strokeText(s, x + TW / 2, y + TH - 6);
       ctx.fillText(s, x + TW / 2, y + TH - 6);
     }
-    function drawRoom(ctx, data, overlays = true) {
-      const im = images();
-      ctx.imageSmoothingEnabled = false;
+    function drawRoom(ctx, data, overlays = true, scale = 1) {
+      const im = images(scale);
       for (let i = 0; i < N; i++) drawTile(ctx, im, data[i], (i % W) * TW, ((i / W) | 0) * TH, i);
       // Wide flyers overlap their right neighbour: draw them again on top.
       for (let i = 0; i < N; i++) {
         const t = data[i];
         if (t === 42 || t === 44) {
-          ctx.drawImage(im.atlas, (t % 14) * TW, ((t / 14) | 0) * TH, 44, TH, (i % W) * TW, ((i / W) | 0) * TH, 44, TH);
+          blit(ctx, im.atlas, im.scale, (t % 14) * TW, ((t / 14) | 0) * TH, 44, TH, (i % W) * TW, ((i / W) | 0) * TH, 44, TH);
         }
       }
       if (!overlays) return;
@@ -224,12 +249,14 @@ window.FrozenEditor = (() => {
     function render() {
       if (!doc || !open) return;
       const data = preview() || doc.data;
-      g.clearRect(0, 0, cvs.width, cvs.height);
-      drawRoom(g, data);
+      canvasScale = mainScale();
+      sizeCanvas(cvs, W * TW, H * TH, canvasScale);
+      g.clearRect(0, 0, W * TW, H * TH);
+      drawRoom(g, data, true, canvasScale);
       if (prefs.grid) {
         g.fillStyle = "rgba(255,255,255,.13)";
-        for (let x = 1; x < W; x++) g.fillRect(x * TW, 0, 1, cvs.height);
-        for (let y = 1; y < H; y++) g.fillRect(0, y * TH, cvs.width, 1);
+        for (let x = 1; x < W; x++) g.fillRect(x * TW, 0, 1, H * TH);
+        for (let y = 1; y < H; y++) g.fillRect(0, y * TH, W * TW, 1);
       }
       if (hover >= 0) {
         const cells = stroke?.tool === "rect" ? [] : [hover];
@@ -240,11 +267,10 @@ window.FrozenEditor = (() => {
     }
     function thumbnail(data, game) {
       const c = document.createElement("canvas");
-      c.width = W * TW;
-      c.height = H * TH;
+      const ctx = sizeCanvas(c, W * TW, H * TH, 1);
       const saved = doc;
       doc = { ...doc, data, game };
-      drawRoom(c.getContext("2d"), data, false);
+      drawRoom(ctx, data, false);
       doc = saved;
       return c;
     }
@@ -258,8 +284,6 @@ window.FrozenEditor = (() => {
       b.title = `${tileName(t)} (#${t})`;
       b.setAttribute("aria-label", b.title);
       const c = document.createElement("canvas");
-      c.width = TW;
-      c.height = TH;
       b.append(c);
       b.onclick = () => selectTile(t);
       return b;
@@ -304,10 +328,9 @@ window.FrozenEditor = (() => {
       markSelected();
     }
     function paintSwatches(scope) {
-      const im = images();
+      const k = smallScale(), im = images(k);
       for (const c of scope.querySelectorAll(".ed-tile canvas")) {
-        const t = +c.parentElement.dataset.tile, ctx = c.getContext("2d");
-        ctx.imageSmoothingEnabled = false;
+        const t = +c.parentElement.dataset.tile, ctx = sizeCanvas(c, TW, TH, k);
         ctx.clearRect(0, 0, TW, TH);
         drawTile(ctx, im, t, 0, 0, 0);
         if (t >= 74 && t <= 77) arrow(ctx, 0, 0, t - 74);
@@ -320,10 +343,9 @@ window.FrozenEditor = (() => {
         b.classList.toggle("selected", on);
         b.setAttribute("aria-pressed", String(on));
       }
-      const c = $("editor-current-tile").getContext("2d");
-      c.imageSmoothingEnabled = false;
+      const k = smallScale(), c = sizeCanvas($("editor-current-tile"), TW, TH, k);
       c.clearRect(0, 0, TW, TH);
-      drawTile(c, images(), prefs.tile, 0, 0, 0);
+      drawTile(c, images(k), prefs.tile, 0, 0, 0);
       $("editor-current-name").textContent = `${tileName(prefs.tile)} (#${prefs.tile})`;
     }
     function selectTile(t) {
@@ -531,6 +553,8 @@ window.FrozenEditor = (() => {
       syncStatus();
       setTool(prefs.tool);
       $("editor-grid").checked = !!prefs.grid;
+      $("editor-textures").value = prefs.textures;
+      root.dataset.textures = prefs.textures;
       render();
     }
     function buildBgOptions() {
@@ -719,6 +743,31 @@ window.FrozenEditor = (() => {
       store(prefsKey, prefs);
       render();
     };
+    const texSel = $("editor-textures");
+    for (const m of modes) {
+      const o = document.createElement("option");
+      o.value = m;
+      o.textContent = { original: "Original textures", vector: "Vector textures", hd: "HD textures" }[m] || m;
+      texSel.append(o);
+    }
+    function setTextures(m) {
+      if (!modes.includes(m)) return;
+      prefs.textures = m;
+      texSel.value = m;
+      root.dataset.textures = m;
+      store(prefsKey, prefs);
+      paintSwatches($("editor-palette"));
+      markSelected();
+      syncLibrary();
+      render();
+    }
+    texSel.onchange = (e) => setTextures(e.target.value);
+    // Re-render at a sharper resolution when the canvas is resized.
+    if (window.ResizeObserver) {
+      new ResizeObserver(() => {
+        if (open && smooth() && mainScale() !== canvasScale) render();
+      }).observe(cvs);
+    }
     $("editor-name").oninput = (e) => {
       doc.name = e.target.value.slice(0, 60) || "Untitled room";
       saveDraft();
@@ -805,6 +854,8 @@ window.FrozenEditor = (() => {
         $("editor-grid").checked = prefs.grid;
         store(prefsKey, prefs);
         render();
+      } else if (k === "t") {
+        setTextures(modes[(modes.indexOf(prefs.textures) + 1) % modes.length]);
       } else if (k === "e") selectTile(EMPTY);
       else if (k === "p" || e.key === "Enter") $("editor-play").click();
       else return;

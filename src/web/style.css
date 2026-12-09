@@ -1105,7 +1105,6 @@ body.editor-open {
   width: 33px;
   height: 30px;
   flex: none;
-  image-rendering: pixelated;
 }
 .ed-group,
 .ed-sub {
@@ -1136,7 +1135,6 @@ body.editor-open {
 .ed-tile canvas {
   width: 33px;
   height: 30px;
-  image-rendering: pixelated;
 }
 .editor .ed-tile:hover {
   border-color: #536754;
@@ -1200,10 +1198,12 @@ body.editor-open {
   display: block;
   width: min(100cqw, calc(100cqh * 792 / 600));
   aspect-ratio: 792 / 600;
-  image-rendering: pixelated;
   box-shadow: 0 6px 30px #0009;
   touch-action: none;
   cursor: crosshair;
+}
+.editor[data-textures="original"] canvas {
+  image-rendering: pixelated;
 }
 #editor-canvas[data-tool="pick"] {
   cursor: copy;

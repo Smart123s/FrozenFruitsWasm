@@ -2387,14 +2387,36 @@
     tryMusic();
     editor.open(message);
   }
+  // The editor keeps its own rasterized vector sheets (the game only holds
+  // the active game's, at the game's resolution), cached per game and scale.
+  const editorVector = new Map();
+  function editorImages(mode, scale, g) {
+    if (mode === "vector" && vectorSources) {
+      const s = clamp(Math.round(scale) || 1, 1, 4), key = g + ":" + s;
+      if (!editorVector.has(key)) {
+        const bgKey = "bg:" + s;
+        if (!editorVector.has(bgKey)) editorVector.set(bgKey, rasterizeBg(s));
+        const bgc = editorVector.get(bgKey);
+        editorVector.set(key, {
+          atlas: assets.rasterize(vectorSources.atlases[g], s),
+          scale: s,
+          bg: bgc,
+          bgScale: bgc._scale,
+        });
+      }
+      return editorVector.get(key);
+    }
+    const pack = mode === "hd" && textureSets.hd ? textureSets.hd : textureSets.original,
+      s = pack.scale || 1;
+    return { atlas: pack.atlases[g], scale: s, bg: pack.bg, bgScale: s };
+  }
   function createEditor() {
     const ed = window.FrozenEditor.create({
       game: () => activeGame,
       bank: (g) => levelBanks[g],
-      images: () => ({
-        atlas: textureSets.original.atlases,
-        bg: textureSets.original.bg,
-      }),
+      textureModes: () => [...textureModes],
+      defaultTextures: () => settings.textures,
+      images: editorImages,
       play: playCustomRoom,
       sound: (n) => playSound(n),
       onToggle: (open) => {
