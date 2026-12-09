@@ -1643,8 +1643,49 @@
   function speedFactor() {
     return 30 / (110 - settings.speed);
   }
+  // Playtime: real time spent in a level (mode "game") while the page is
+  // visible. Menus, pause and the death screen don't count. The all-time
+  // total is stored every few seconds and when the page is hidden or closed.
+  const playtimeKey = "frozen-fruits-wasm-playtime-v1";
+  let sessionPlayMs = 0,
+    totalPlayMs = Math.max(0, +read(playtimeKey, 0) || 0),
+    playtimeLast = 0,
+    playtimeStoredAt = 0,
+    playtimeShown = "";
+  function formatPlaytime(ms) {
+    const s = Math.floor(ms / 1000),
+      pad = (n) => String(n).padStart(2, "0");
+    return `${Math.floor(s / 3600)}h ${pad(Math.floor(s / 60) % 60)}m ${pad(s % 60)}s`;
+  }
+  function storePlaytime() {
+    store(playtimeKey, Math.round(totalPlayMs));
+  }
+  function trackPlaytime(t) {
+    // Cap a single step so a stalled or throttled frame can't add minutes.
+    const step = playtimeLast ? Math.min(1000, Math.max(0, t - playtimeLast)) : 0;
+    playtimeLast = t;
+    if (mode === "game" && !document.hidden) {
+      sessionPlayMs += step;
+      totalPlayMs += step;
+      if (t - playtimeStoredAt >= 5000) {
+        playtimeStoredAt = t;
+        storePlaytime();
+      }
+    }
+    const shown = formatPlaytime(sessionPlayMs) + "|" + formatPlaytime(totalPlayMs);
+    if (shown !== playtimeShown) {
+      playtimeShown = shown;
+      $("playtime-session").textContent = formatPlaytime(sessionPlayMs);
+      $("playtime-total").textContent = formatPlaytime(totalPlayMs);
+    }
+  }
+  addEventListener("pagehide", storePlaytime);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) storePlaytime();
+  });
   function frame(t) {
     countFrame(t);
+    trackPlaytime(t);
     let dt = Math.max(0, Math.min(.1, (t - last) / 1000));
     last = t;
     titleAge += dt;
