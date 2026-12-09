@@ -69,6 +69,13 @@ try {
   c.tick(0, 0);
   assert.ok(c.get_vy() > 0, "the down pad takes precedence when both are touched");
 
+  fixture([[10, 10, 35], [11, 10, 15], [10, 11, 29]]);
+  c.test_ball(357, 323, 100, 1, 0, 0);
+  c.tick(0, 0);
+  assert.equal(c.get_colour(), 1, "the floor switch changes the colour first");
+  assert.equal(c.get_status(), 0, "the new colour survives the side skull");
+  assert.equal(c.get_map(10 * 24 + 11), 15, "the skull remains intact");
+
   console.log("PASS: original ball collision behavior");
 } finally {
   fs.rmSync(out, { force: true });

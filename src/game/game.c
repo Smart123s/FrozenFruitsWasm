@@ -29,6 +29,11 @@ typedef struct {
   float x, y, px, py, vx, vy, t, gravity;
   int tile, sx, sy, w, h;
 } Particle;
+typedef struct {
+  int tx, ty, tile;
+} BallHit;
+enum { LEFT, RIGHT, BOTTOM, TOP, BALL_SIDES };
+static const int ball_dir[BALL_SIDES] = {-1, 1, 1, -1};
 static Enemy e[MAXE];
 static Particle p[160];
 static int ec, pc, room, hub, retx, rety, colour, bomb, fruits, status, events,
@@ -36,7 +41,7 @@ static int ec, pc, room, hub, retx, rety, colour, bomb, fruits, status, events,
 /* Original 407080: 3=wait for release, 2=wait for press,
    1=wait for release, 0=running. All fresh loads start in state 3. */
 static int startwait;
-static int oldswitch = -1, hitice, gravity_pads, bombcolour;
+static int oldswitch = -1, hitice, bombcolour;
 static float bombclock, winx, winy;
 static float x, y, prev_x, prev_y, vx, vy, delay, clockt, iceSpeed, steerLock,
     noSteer, analog_steer;
@@ -270,23 +275,23 @@ static void teleport(int tile) {
       return;
     }
 }
-/* Interactive tiles remain solid for the impact, matching the original bounce
- * model. */
-static int contact(int tx, int ty) {
-  int t = get(tx, ty), idx = ty * W + tx;
-  if (between(t, 28, 33)) {
-    if (oldswitch != idx) {
-      if (bomb) {
-        bomb = 0;
-        smash(tx, ty);
-      } else {
-        colour = t - 28;
-        events |= 1;
-      }
-      oldswitch = idx;
-    }
-    return 1;
+static void touch_switch(BallHit hit) {
+  int tile = get(hit.tx, hit.ty), idx = hit.ty * W + hit.tx;
+  if (!between(tile, 28, 33) || oldswitch == idx)
+    return;
+  if (bomb) {
+    bomb = 0;
+    smash(hit.tx, hit.ty);
+  } else {
+    colour = tile - 28;
+    events |= 1;
   }
+  oldswitch = idx;
+}
+static int contact(BallHit hit) {
+  int tx = hit.tx, ty = hit.ty, t = get(tx, ty);
+  if (between(t, 28, 33))
+    return 1;
   if (isfruit(t)) {
     if (t == 27 || t - 21 == colour || bomb) {
       if (bomb)
@@ -333,10 +338,6 @@ static int contact(int tx, int ty) {
     }
     return 1;
   }
-  if (between(t, 81, 82)) {
-    gravity_pads |= t - 80;
-    return 0;
-  }
   if (bomb && t == 13) {
     bomb = 0;
     smash(tx, ty);
@@ -346,25 +347,30 @@ static int contact(int tx, int ty) {
     bomb = 0;
   return !pass(t);
 }
+static BallHit sample_ball(int tx, int ty, int *gravity_pads) {
+  int tile = get(tx, ty);
+  if (between(tile, 81, 82))
+    *gravity_pads |= tile - 80;
+  return (BallHit){tx, ty, tile};
+}
 /* Original ball centre (10,9) and leading edge probe offsets, 404920-404b00.
-   Check one primary tile and the two nearby side samples, without activating
-   the same block twice. */
-static int collision(float a, float b, int axis, int dir) {
+   A side probe falls back to two nearby samples when its primary tile is open. */
+static BallHit collision(float a, float b, int axis, int dir, int *gravity_pads) {
   int tx = fl((a + (axis == 0 ? (dir > 0 ? 7 : -8) : (dir > 0 ? -1 : 0))) / TW),
       ty = fl((b + (axis == 1 ? (dir > 0 ? 8 : -7) : (dir > 0 ? 1 : 0))) / TH);
-  int c = contact(tx, ty);
-  if (c || axis == 1)
-    return c;
+  BallHit hit = sample_ball(tx, ty, gravity_pads);
+  if (!pass(hit.tile) || axis == 1)
+    return hit;
   int xx = fl((a + (dir > 0 ? 5 : -6)) / TW), y1 = fl((b - 1) / TH),
       y2 = fl((b + 2) / TH);
   if (xx != tx || y1 != ty) {
-    c = contact(xx, y1);
-    if (c)
-      return c;
+    hit = sample_ball(xx, y1, gravity_pads);
+    if (!pass(hit.tile))
+      return hit;
   }
   if ((xx != tx || y2 != ty) && y2 != y1)
-    c = contact(xx, y2);
-  return c;
+    hit = sample_ball(xx, y2, gravity_pads);
+  return hit;
 }
 static int enemywall(float a, float b) { return solid(fl(a / TW), fl(b / TH)); }
 static const int sxdir[4] = {1, 0, -1, 0}, sydir[4] = {0, 1, 0, -1};
@@ -841,46 +847,33 @@ EXPORT void tick(int keys, float dt) {
   x = clamp(nx, 8, W * TW - 8);
   y = clamp(ny, 8, H * TH - 8);
   /* Closed map edges act as solid surfaces even where the edge tile is empty. */
+  const int edges[BALL_SIDES] = {left_edge, right_edge, bottom_edge, top_edge};
+  BallHit hits[BALL_SIDES];
+  int gravity_pads = 0, bounced = 0;
   hitice = 0;
-  gravity_pads = 0;
-  int bounced = 0;
-  int c = collision(x, y, 0, -1);
-  if (c == 2 || status == 1)
-    return;
-  if (c || left_edge) {
+  for (int i = 0; i < BALL_SIDES; i++)
+    hits[i] = collision(x, y, i >= BOTTOM, ball_dir[i], &gravity_pads);
+  /* Colour switches are applied before checking any simultaneous skull hit.
+     Use the sampled tiles for bounce even if an impact destroys a block. */
+  for (int i = 0; i < BALL_SIDES; i++)
+    if (between(hits[i].tile, 28, 33))
+      touch_switch(hits[i]);
+  for (int i = 0; i < BALL_SIDES; i++) {
+    if (contact(hits[i]) == 2 || status == 1)
+      return;
+    if (pass(hits[i].tile) && !edges[i])
+      continue;
     bounced = 1;
-    if (steerLock <= 0 || vx < 0)
-      events |= 128;
-    vx = UNIT;
-    steerLock = .3f;
-  }
-  c = collision(x, y, 0, 1);
-  if (c == 2 || status == 1)
-    return;
-  if (c || right_edge) {
-    bounced = 1;
-    if (steerLock <= 0 || vx > 0)
-      events |= 128;
-    vx = -UNIT;
-    steerLock = .3f;
-  }
-  c = collision(x, y, 1, 1);
-  if (c == 2 || status == 1)
-    return;
-  if (c || bottom_edge) {
-    bounced = 1;
-    if (vy > 0)
-      events |= 128;
-    vy = -1;
-  }
-  c = collision(x, y, 1, -1);
-  if (c == 2 || status == 1)
-    return;
-  if (c || top_edge) {
-    bounced = 1;
-    if (vy < 0)
-      events |= 128;
-    vy = 1;
+    if (i < BOTTOM) {
+      if (steerLock <= 0 || vx * ball_dir[i] > 0)
+        events |= 128;
+      vx = -ball_dir[i] * UNIT;
+      steerLock = .3f;
+    } else {
+      if (vy * ball_dir[i] > 0)
+        events |= 128;
+      vy = -ball_dir[i];
+    }
   }
   /* Ice takes precedence over other solid surfaces hit in the same tick. */
   if (bounced) {
