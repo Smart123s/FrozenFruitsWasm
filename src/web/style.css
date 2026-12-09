@@ -1316,35 +1316,81 @@ body.editor-open {
   padding: 3px 7px;
   font-size: 12px;
 }
+/* Phones and narrow windows: one scrolling column. The room stays pinned
+   at the top so tiles can be picked from the palette below it without
+   scrolling the room out of view. */
 @media (max-width: 900px) {
   .editor {
     overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .ed-head {
+    padding: 6px 10px;
+    gap: 6px;
+  }
+  .ed-title {
+    display: none;
+  }
+  .ed-name {
+    flex: 1;
+    min-width: 0;
+    width: auto;
+  }
+  .ed-spacer {
+    display: none;
   }
   .ed-body {
     display: flex;
     flex-direction: column;
-  }
-  .ed-palette-wrap,
-  .ed-side {
-    overflow: visible;
-    border: 0;
-  }
-  .ed-palette-wrap {
-    order: 2;
-  }
-  .ed-side {
-    order: 3;
+    flex: none;
   }
   .ed-main {
-    flex: none;
+    display: contents;
   }
   .ed-canvas-wrap {
+    order: 1;
+    position: sticky;
+    top: 0;
+    z-index: 2;
     flex: none;
     container-type: inline-size;
+    padding: 6px 10px;
+    background: #101411;
+    box-shadow: 0 6px 12px #000a;
   }
   #editor-canvas {
     width: 100cqw;
     height: auto;
+    box-shadow: none;
+  }
+  .ed-hint {
+    order: 2;
+    padding: 0 10px;
+  }
+  .ed-tools {
+    order: 3;
+    padding: 6px 10px;
+    gap: 5px;
+  }
+  .ed-tools button,
+  .ed-tools select {
+    padding: 5px 7px;
+  }
+  .ed-sep {
+    display: none;
+  }
+  .ed-palette-wrap,
+  .ed-side {
+    flex: none;
+    min-height: auto;
+    overflow: visible;
+    border: 0;
+  }
+  .ed-palette-wrap {
+    order: 4;
+  }
+  .ed-side {
+    order: 5;
   }
   .ed-hint-keys {
     display: none;

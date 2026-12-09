@@ -425,7 +425,9 @@ window.FrozenEditor = (() => {
       const i = cellAt(e);
       if (i < 0 || stroke) return;
       e.preventDefault();
-      cvs.setPointerCapture(e.pointerId);
+      try {
+        cvs.setPointerCapture(e.pointerId);
+      } catch {}
       let tool = prefs.tool, tile = prefs.tile;
       if (e.button === 1 || (e.button === 0 && e.altKey)) tool = "pick";
       else if (e.button === 2) tile = EMPTY;
