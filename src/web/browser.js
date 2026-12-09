@@ -6,7 +6,11 @@
     stage = $("stage");
   let dirty = true,
     lastAria = "",
-    lastModeAttr = "";
+    lastModeAttr = "",
+    cursorHidden = false,
+    hideCursorOnFullscreen = false,
+    lastMouseX = null,
+    lastMouseY = null;
   const glr = window.FrozenRenderer
     ? window.FrozenRenderer.create(cvs, () => {
       dirty = true;
@@ -1983,13 +1987,28 @@
   }
   $("fullscreen").onclick = () => {
     unlockAudio();
+    hideCursorOnFullscreen = false;
     fullscreen();
   };
+  function setCursorHidden(hidden) {
+    const next = Boolean(hidden && fullscreenEl());
+    if (next === cursorHidden) return;
+    cursorHidden = next;
+    stage.classList.toggle("cursor-hidden", cursorHidden);
+  }
+  function hideFullscreenCursor() {
+    if (fullscreenEl()) setCursorHidden(true);
+  }
   function onFullscreenChange() {
     if (nativeFullscreenEl()) stage.classList.remove("ios-fullscreen");
-    $("fullscreen").textContent = fullscreenEl()
-      ? "Exit fullscreen"
-      : "Fullscreen";
+    const fs = Boolean(fullscreenEl());
+    $("fullscreen").textContent = fs ? "Exit fullscreen" : "Fullscreen";
+    if (fs) {
+      if (hideCursorOnFullscreen) setCursorHidden(true);
+    } else {
+      setCursorHidden(false);
+    }
+    hideCursorOnFullscreen = false;
     resizeViewport();
     cvs.focus({ preventScroll: true });
     render();
@@ -2107,6 +2126,7 @@
     b: false,
     x: false,
     y: false,
+    rt: false,
     view: false,
     menu: false,
     up: false,
@@ -2268,16 +2288,21 @@
       bEdge = edge("b", b),
       xEdge = edge("x", x),
       yEdge = edge("y", y),
+      rtEdge = edge("rt", rt),
       viewEdge = edge("view", view),
       menuEdge = edge("menu", menu);
     if (
-      aEdge || bEdge || xEdge || yEdge || viewEdge || menuEdge ||
+      aEdge || bEdge || xEdge || yEdge || rtEdge || viewEdge || menuEdge ||
       edge("up", up) || edge("down", down) || edge("left", left) ||
       edge("right", right)
     ) {
       unlockAudio();
+      hideFullscreenCursor();
     }
-    if (viewEdge) fullscreen();
+    if (viewEdge) {
+      if (!fullscreenEl()) hideCursorOnFullscreen = true;
+      fullscreen();
+    }
     if (saveModalOpen) {
       setPadMask(0);
       if (stepPadRepeat("up", up, dt)) moveSaveModalFocus(-1);
@@ -2324,6 +2349,7 @@
     padPrev.b = b;
     padPrev.x = x;
     padPrev.y = y;
+    padPrev.rt = rt;
     padPrev.view = view;
     padPrev.menu = menu;
     padPrev.up = up;
@@ -2435,6 +2461,7 @@
       heldThrust.add(code);
     }
     unlockAudio();
+    hideFullscreenCursor();
     if (saveModalOpen) {
       if (code === "ArrowUp" || code === "Numpad8") {
         e.preventDefault();
@@ -2460,6 +2487,7 @@
     }
     if ((code === "KeyF" || keyLower === "f") && !e.repeat) {
       e.preventDefault();
+      if (!fullscreenEl()) hideCursorOnFullscreen = true;
       fullscreen();
       return;
     }
@@ -2546,6 +2574,7 @@
     keys = 0;
     pad = 0;
     clearTouches();
+    setCursorHidden(false);
     syncStartInput();
     syncAudioFocus();
   });
@@ -2623,6 +2652,14 @@
       adjustMenuSetting(d);
     } else activate(h.index);
   }
+  document.addEventListener("pointermove", (e) => {
+    if (e.pointerType && e.pointerType !== "mouse") return;
+    const moved = lastMouseX === null || e.clientX !== lastMouseX ||
+      e.clientY !== lastMouseY;
+    lastMouseX = e.clientX;
+    lastMouseY = e.clientY;
+    if (moved && cursorHidden) setCursorHidden(false);
+  }, { capture: true, passive: true });
   cvs.addEventListener("pointermove", (e) => {
     if (mode === "game") {
       if (touchPointers.has(e.pointerId)) {
@@ -2633,7 +2670,7 @@
       }
       return;
     }
-    if (isTouch(e)) return;
+    if (isTouch(e) || cursorHidden) return;
     const p = canvasPoint(e), h = canvasHit(p);
     if (h && selection !== h.index) {
       selection = h.index;
@@ -2785,6 +2822,9 @@
       },
       get gamepadConnected() {
         return gamepadConnected;
+      },
+      get cursorHidden() {
+        return cursorHidden;
       },
       get rumbleHistory() {
         return rumbleHistory;

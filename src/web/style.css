@@ -101,6 +101,10 @@ canvas {
   object-fit: contain;
   aspect-ratio: auto;
 }
+.stage.cursor-hidden,
+.stage.cursor-hidden * {
+  cursor: none !important;
+}
 .loading {
   position: absolute;
   inset: 0;
