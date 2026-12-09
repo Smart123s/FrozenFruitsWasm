@@ -660,7 +660,7 @@
     return buf;
   }
   // Original DirectSound plays effects at 0 dB (401220), except BOUNCESOUND at -10 dB (404dcc) and COLORSWITCH at -15 dB (404f5e).
-  function playSound(n, vol = 1) {
+  function playSound(n, vol = 1, pitchOffset = 0, pan = 0) {
     if (!settings.sound || !musicUnlocked || !isFocused() || !assets.has(n)) {
       return;
     }
@@ -673,14 +673,25 @@
       let ac = audioContext(),
         b = fx[n] || (fx[n] = pcmWav(n)),
         s = ac.createBufferSource(),
-        g = ac.createGain();
+        g = ac.createGain(),
+        panner = pan && typeof ac.createStereoPanner === "function"
+          ? ac.createStereoPanner()
+          : null;
       s.buffer = b;
+      if (pitchOffset) s.playbackRate.value = 1 + pitchOffset / b.sampleRate;
       g.gain.value = vol * (settings.sound / 100);
       s.connect(g);
-      g.connect(ac.destination);
+      if (panner) {
+        panner.pan.value = pan;
+        g.connect(panner);
+        panner.connect(ac.destination);
+      } else {
+        g.connect(ac.destination);
+      }
       s.onended = () => {
         s.disconnect();
         g.disconnect();
+        panner?.disconnect();
       };
       s.start();
       soundHistory.push(n);
@@ -1548,7 +1559,14 @@
     }
     if (ev & 16) playSound(completionSound());
     if (ev & 64) playSound("woosh.wav");
-    if (ev & 128) playSound("bouncesound.wav", 10 ** (-10 / 20));
+    if (ev & 128) {
+      playSound(
+        "bouncesound.wav",
+        10 ** (-10 / 20),
+        core.get_bounce_pitch_offset(),
+        core.get_bounce_pan(),
+      );
+    }
     if (ev & 32) {
       resetCamera = true;
     }

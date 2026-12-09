@@ -43,6 +43,7 @@ static int ec, pc, room, hub, retx, rety, colour, bomb, fruits, status, events,
 static int startwait;
 static int oldswitch = -1, hitice, bombcolour;
 static int entering_tube = -1;
+static int bounce_tile, bounce_pan;
 static float bombclock, winx, winy, tube_time;
 static float x, y, prev_x, prev_y, vx, vy, delay, clockt, iceSpeed, steerLock,
     noSteer, analog_steer;
@@ -342,7 +343,7 @@ static void contact(BallHit hit) {
     bomb = 0;
 }
 static BallHit sample_ball(int tx, int ty, int *gravity_pads) {
-  int tile = get(tx, ty);
+  int tile = tx < 0 || tx >= W || ty < 0 || ty >= H ? 0 : get(tx, ty);
   if (between(tile, 81, 82))
     *gravity_pads |= tile - 80;
   return (BallHit){tx, ty, tile};
@@ -566,6 +567,8 @@ EXPORT int get_events(void) {
   events = 0;
   return a;
 }
+EXPORT int get_bounce_pan(void) { return bounce_pan; }
+EXPORT int get_bounce_pitch_offset(void) { return (bounce_tile % 50) * 400; }
 EXPORT int get_saveflag(void) {
   int a = saveflag;
   saveflag = 0;
@@ -872,9 +875,12 @@ EXPORT void tick(int keys, float dt) {
     contact(hits[i]);
     if (status == 1)
       return;
-    if (pass(hits[i].tile) && !edges[i])
+    int wall = !pass(hits[i].tile);
+    if (!wall && !edges[i])
       continue;
     bounced = 1;
+    bounce_tile = wall ? hits[i].tile : 0;
+    bounce_pan = i < BOTTOM ? ball_dir[i] : 0;
     if (i < BOTTOM) {
       if (steerLock <= 0 || vx * ball_dir[i] > 0)
         events |= 128;

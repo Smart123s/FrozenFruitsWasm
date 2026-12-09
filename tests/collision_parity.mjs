@@ -84,6 +84,19 @@ try {
   assert.equal(c.get_ball_tile(), 36, "a side impact does not start tube entry");
   assert.ok(c.get_vx() > 0, "the ball bounces away from the tube");
 
+  for (const [tiles, ball, pan, pitch] of [
+    [[[9, 10, 7]], [335, 315, -100, 1], -1, 2800],
+    [[[11, 10, 7]], [357, 315, 100, 1], 1, 2800],
+    [[[10, 11, 86]], [345, 323, 0, 1], 0, 14400],
+  ]) {
+    fixture(tiles);
+    c.test_ball(...ball, 0, 0);
+    c.tick(0, 0);
+    assert.ok(c.get_events() & 128);
+    assert.equal(c.get_bounce_pan(), pan);
+    assert.equal(c.get_bounce_pitch_offset(), pitch);
+  }
+
   console.log("PASS: original ball collision behavior");
 } finally {
   fs.rmSync(out, { force: true });
