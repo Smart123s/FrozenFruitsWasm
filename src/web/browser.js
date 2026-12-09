@@ -1564,12 +1564,17 @@
     }
     if (core && (resetCamera || cameraResize)) updateCamera(0);
   }
-  function syncPractice() {
-    if (!core) return;
+  // Where the game is, in the Level menu's terms: "main", "hub1"-"hub4",
+  // "1"-"35" or "custom".
+  function levelValue() {
     const r = core.get_room();
-    const v = !isTitleMode(mode)
+    return !isTitleMode(mode)
       ? (r === 40 ? "custom" : r > 4 ? String(r - 4) : "hub" + r)
       : "main";
+  }
+  function syncPractice() {
+    if (!core) return;
+    const v = levelValue();
     if ($("practice").value !== v) $("practice").value = v;
   }
   function render() {
@@ -1781,6 +1786,7 @@
     }
     if (dirty) render();
     syncDebug();
+    syncRoute();
     requestAnimationFrame(frame);
   }
   function clearTouches() {
@@ -1797,6 +1803,7 @@
     clearTouches();
     cvs.focus({ preventScroll: true });
     render();
+    queueRoute();
   }
   function launch() {
     resetCamera = true;
@@ -2305,8 +2312,6 @@
     dirty = true;
     resetCamera = true;
     resetMenuBg();
-    document.title = (g === 2 ? "Frozen Fruits 2" : "Frozen Fruits") +
-      " - Native WebAssembly";
     if ($("game-select").value !== String(g)) {
       $("game-select").value = String(g);
     }
@@ -2324,13 +2329,18 @@
     setMode("main");
   }
   $("game-select").onchange = (e) => {
+    routePush = true;
     unlockAudio();
     switchGame(e.target.value);
     tryMusic();
     syncDebug(true);
   };
   $("practice").onchange = (e) => {
-    const v = e.target.value;
+    routePush = true;
+    goToLevel(e.target.value);
+  };
+  // Go to a level named like a Level menu value (see levelValue).
+  function goToLevel(v) {
     if (!core) {
       syncPractice();
       return;
@@ -2359,7 +2369,7 @@
         tryMusic();
       } else syncPractice();
     }
-  };
+  }
   for (let i = 1; i <= 35; i++) {
     let o = document.createElement("option");
     o.value = i;
@@ -2426,6 +2436,7 @@
           keys = 0;
           if (mode === "game") setMode("pause");
         } else cvs.focus({ preventScroll: true });
+        queueRoute();
       },
     });
     $("editor-toggle").onclick = () => {
@@ -2434,6 +2445,125 @@
       ed.isOpen() ? ed.close() : ed.open();
     };
     return ed;
+  }
+  // ---- Routing ----
+  // The URL hash names the screen, so a reload, a bookmark or a shared link
+  // lands in the same place, and Back/Forward move between screens:
+  //   #/ff1, #/ff2                 main menu of either game
+  //   #/ff1/hub/2, #/ff2/room/12   a hub or a room
+  //   #/ff1/custom                 a custom room being played
+  //   #/editor, #/editor/<id>      the level editor, optionally a saved room
+  // Hash routes work under a GitHub Pages subpath and in the single-file
+  // build opened from disk. Screens the player reaches by playing (entering
+  // a tube, winning a room) replace the current entry; choosing a game or
+  // level from the menus, or opening or leaving the editor, adds one.
+  let routeReady = false,
+    routePush = false,
+    routeReplace = false,
+    routeQueued = false,
+    routeShown = "";
+  const ROUTE_GAME = /^#\/ff([12])(?:\/(?:(hub)\/([1-4])|room\/([1-9]\d?)|(custom)))?\/?$/,
+    ROUTE_EDITOR = /^#\/editor(?:\/([^/]+))?\/?$/;
+  function parseRoute(hash) {
+    let m = ROUTE_EDITOR.exec(hash);
+    if (m) {
+      let id = null;
+      try {
+        id = m[1] ? decodeURIComponent(m[1]) : null;
+      } catch {}
+      return { editor: true, id };
+    }
+    m = ROUTE_GAME.exec(hash);
+    if (!m || (m[4] && +m[4] > 35)) return null;
+    return {
+      editor: false,
+      game: +m[1],
+      level: m[2] ? "hub" + m[3] : m[4] ? m[4] : m[5] ? "custom" : "main",
+    };
+  }
+  function currentRoute() {
+    if (editor.isOpen()) {
+      const id = editor.roomId();
+      return "#/editor" + (id ? "/" + encodeURIComponent(id) : "");
+    }
+    const v = levelValue(), g = "#/ff" + activeGame;
+    return v === "main" ? g
+      : v === "custom" ? g + "/custom"
+      : v.startsWith("hub") ? g + "/hub/" + v.slice(3)
+      : g + "/room/" + v;
+  }
+  // The editor and the custom room it plays count as one screen for history.
+  const routeArea = (r) => /^#\/(editor|ff\d\/custom)/.test(r) ? "editor" : "game";
+  function routeTitle(r) {
+    const game = activeGame === 2 ? "Frozen Fruits 2" : "Frozen Fruits",
+      p = parseRoute(r);
+    let page = "";
+    if (p?.editor) page = "Level editor";
+    else if (p?.level === "custom") page = "Custom room";
+    else if (p?.level.startsWith("hub")) page = "Hub " + p.level.slice(3);
+    else if (p && p.level !== "main") page = "Room " + p.level;
+    return page ? page + " - " + game : game + " - Native WebAssembly";
+  }
+  // Sync once the current handler finishes, so steps in between (Play in
+  // the editor closes it before the room starts) never reach the history.
+  function queueRoute() {
+    if (routeQueued) return;
+    routeQueued = true;
+    queueMicrotask(() => {
+      routeQueued = false;
+      syncRoute();
+    });
+  }
+  // Also called every frame: write the current screen to the URL.
+  function syncRoute() {
+    if (!routeReady) return;
+    const r = currentRoute();
+    if (r === routeShown && location.hash === r) {
+      routePush = routeReplace = false;
+      return;
+    }
+    const push = !routeReplace &&
+      (routePush || (routeShown && routeArea(r) !== routeArea(routeShown)));
+    routePush = routeReplace = false;
+    routeShown = r;
+    document.title = routeTitle(r);
+    if (location.hash === r) return;
+    if (push) location.hash = r;
+    else location.replace(r);
+  }
+  function applyRoute(hash) {
+    const p = parseRoute(hash);
+    if (!p) return;
+    if (p.editor) {
+      if (!editor.isOpen()) {
+        if (debugOpen) setDebugOpen(false);
+        editor.open();
+      }
+      if (p.id) editor.edit(p.id);
+      return;
+    }
+    if (editor.isOpen()) editor.close();
+    if (p.game !== activeGame) switchGame(p.game);
+    // A custom room cannot be rebuilt from the URL; the editor still holds
+    // its draft, so go there instead.
+    if (p.level === "custom") {
+      if (levelValue() !== "custom") editor.open();
+    } else if (p.level !== levelValue()) goToLevel(p.level);
+    syncDebug(true);
+  }
+  function startRouting() {
+    applyRoute(location.hash);
+    routeReady = true;
+    syncRoute();
+    addEventListener("hashchange", () => {
+      // Our own writes match the screen already; anything else is the user
+      // editing the URL or going Back/Forward.
+      if (location.hash === currentRoute()) return;
+      applyRoute(location.hash);
+      // Whatever screen that reached is now this history entry.
+      routeReplace = true;
+      syncRoute();
+    });
   }
   // ---- Debug menu ----
   const debugKey = "frozen-fruits-wasm-ram-state-v1",
@@ -3698,9 +3828,6 @@
     );
     new Uint8Array(core.memory.buffer, core.save_buffer(), 35).set(progress);
     core.new_game();
-    if (activeGame === 2) {
-      document.title = "Frozen Fruits 2 - Native WebAssembly";
-    }
     updateSettings();
     persistProgress();
     resizeViewport();
@@ -3709,6 +3836,7 @@
     if (!assets.config.siteBank) $("sound-bank").hidden = false;
     applyDebugPrefs();
     editor = createEditor();
+    startRouting();
     window.__frozenCore = core;
     window.__frozenUI = {
       get game() {

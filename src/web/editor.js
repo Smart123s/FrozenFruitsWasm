@@ -882,10 +882,33 @@ window.FrozenEditor = (() => {
       document.body.classList.remove("editor-open");
       host.onToggle?.(false);
     }
+    // Load a saved room by its library id (for #/editor/<id> links). Returns
+    // false when there is no such room or unsaved changes are kept.
+    function editSaved(id) {
+      if (!doc) restoreDraft();
+      if (doc.id === id) return true;
+      const m = library().find((x) => x.id === id);
+      let data;
+      try {
+        data = m && unb64(m.data);
+      } catch {
+        data = null;
+      }
+      if (!data || data.length !== SIZE) {
+        if (open) flash("That room is not in this browser’s library.", true);
+        return false;
+      }
+      if (!confirmDiscard()) return false;
+      setDoc({ id: m.id, name: m.name || "Untitled room", game: m.game === 2 ? 2 : 1, data: data.slice() });
+      saveDraft();
+      return true;
+    }
     return {
       open: show,
       close,
       isOpen: () => open,
+      roomId: () => doc?.id ?? null,
+      edit: editSaved,
       refresh: () => {
         if (open) {
           paintSwatches($("editor-palette"));
