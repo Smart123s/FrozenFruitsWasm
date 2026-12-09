@@ -170,6 +170,27 @@ with sync_playwright() as p:
     x2 = page.evaluate("__frozenCore.get_x()")
     assert x2 > x1, f"Left Stick Right should steer right ({x2} > {x1})"
 
+    # 10b. Proportional left-stick speed: partial tilt moves slower than full tilt
+    set_stick(page, 0.45, 0.0)  # partial right tilt (~0.353 after 0.15 deadzone)
+    page.wait_for_timeout(160)
+    vx_partial = page.evaluate("__frozenCore.get_vx()")
+    steer_partial = page.evaluate("__frozenUI.padSteer")
+    assert 0.3 < steer_partial < 0.45, f"Unexpected rescaled padSteer: {steer_partial}"
+    assert 0 < vx_partial < 120, f"Partial tilt should cap below full speed: {vx_partial}"
+
+    set_stick(page, 1.0, 0.0)  # full right tilt
+    page.wait_for_timeout(200)
+    vx_full = page.evaluate("__frozenCore.get_vx()")
+    assert vx_full > vx_partial + 60, f"Full tilt ({vx_full}) should exceed partial ({vx_partial})"
+
+    # Easing stick back to partial tilt smoothly lowers speed
+    set_stick(page, 0.45, 0.0)
+    page.wait_for_timeout(180)
+    vx_eased = page.evaluate("__frozenCore.get_vx()")
+    assert 0 < vx_eased < vx_full - 40, f"Easing stick back should reduce speed ({vx_eased} < {vx_full})"
+    set_stick(page, 0.0, 0.0)
+    page.wait_for_timeout(100)
+
     # 11. Menu (9) pauses; B (1) resumes; Menu (9) pauses & resumes
     tap_btn(page, 9)
     assert page.evaluate("__frozenUI.mode") == "pause"

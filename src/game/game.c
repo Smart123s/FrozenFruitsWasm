@@ -39,7 +39,7 @@ static int startwait;
 static int oldswitch = -1, hitice, bombcolour;
 static float bombclock, winx, winy;
 static float x, y, prev_x, prev_y, vx, vy, delay, clockt, iceSpeed, steerLock,
-    noSteer;
+    noSteer, analog_steer;
 static u32 rng = 937;
 static float ab(float a) { return a < 0 ? -a : a; }
 static float clamp(float a, float l, float h) {
@@ -582,6 +582,7 @@ EXPORT int enemy_width(int i) {
 }
 EXPORT int enemy_dir(int i) { return i >= 0 && i < ec ? e[i].dir : 0; }
 EXPORT float get_vx(void) { return vx; }
+EXPORT void set_analog_steer(float s) { analog_steer = clamp(s, -1.f, 1.f); }
 EXPORT float get_vy(void) {
   return startwait ? 0 : vy * (ice ? iceSpeed : UNIT);
 }
@@ -802,6 +803,8 @@ EXPORT void tick(int keys, float dt) {
     return;
   }
   float dir = (keys & 2 ? 1.f : 0.f) - (keys & 1 ? 1.f : 0.f);
+  if (dir == 0.f)
+    dir = analog_steer;
   if (!ice) {
     steerLock -= dt;
     if (steerLock <= 0) {
@@ -811,7 +814,12 @@ EXPORT void tick(int keys, float dt) {
           vx = 0;
       } else {
         noSteer = 0;
-        vx = clamp(vx + dir * .5f * UNIT * UNIT * dt, -3 * UNIT, 3 * UNIT);
+        float target = dir * 3 * UNIT;
+        float step = .5f * UNIT * UNIT * dt;
+        if (vx < target)
+          vx = vx + step < target ? vx + step : target;
+        else if (vx > target)
+          vx = vx - step > target ? vx - step : target;
       }
     }
   }

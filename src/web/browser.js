@@ -60,6 +60,7 @@
     keys = 0,
     touch = 0,
     pad = 0,
+    padSteer = 0,
     padThrustHeld = false,
     activePadIndex = -1,
     gamepadConnected = false,
@@ -1600,6 +1601,7 @@
     selection = s;
     keys = m === "game" && heldThrust.size ? 4 : 0;
     pad = m === "game" && padThrustHeld ? 4 : 0;
+    if (m !== "game") setPadSteer(0);
     clearTouches();
     cvs.focus({ preventScroll: true });
     render();
@@ -2119,6 +2121,7 @@
     }
   }
   const PAD_DEADZONE = 0.35;
+  const PAD_STICK_DEADZONE = 0.15;
   const PAD_REPEAT_DELAY = 0.35;
   const PAD_REPEAT_RATE = 0.11;
   const padPrev = {
@@ -2192,6 +2195,17 @@
       syncStartInput();
     }
   }
+  function stickAxis(v, dz = PAD_STICK_DEADZONE) {
+    const a = Math.abs(v);
+    if (a <= dz) return 0;
+    return Math.sign(v) * Math.min(1, (a - dz) / (1 - dz));
+  }
+  function setPadSteer(next) {
+    if (next !== padSteer) {
+      padSteer = next;
+      core?.set_analog_steer?.(padSteer);
+    }
+  }
   function syncGamepadHint(connected) {
     if (connected === gamepadConnected) return;
     gamepadConnected = connected;
@@ -2232,6 +2246,7 @@
     if (!pads.length || !isFocused()) {
       padThrustHeld = false;
       setPadMask(0);
+      setPadSteer(0);
       for (const k in padRepeat) padRepeat[k] = 0;
       if (!pads.length) {
         activePadIndex = -1;
@@ -2249,10 +2264,14 @@
       up = false,
       down = false,
       left = false,
-      right = false;
+      right = false,
+      dleft = false,
+      dright = false,
+      steer = 0;
     for (const gp of pads) {
       const ax0 = gp.axes?.[0] ?? 0,
         ax1 = gp.axes?.[1] ?? 0;
+      const gsteer = stickAxis(ax0);
       const ga = gpBtn(gp, 0),
         gb = gpBtn(gp, 1),
         gx = gpBtn(gp, 2),
@@ -2262,11 +2281,13 @@
         gmenu = gpBtn(gp, 9),
         gup = gpBtn(gp, 12) || ax1 < -PAD_DEADZONE,
         gdown = gpBtn(gp, 13) || ax1 > PAD_DEADZONE,
-        gleft = gpBtn(gp, 14) || ax0 < -PAD_DEADZONE,
-        gright = gpBtn(gp, 15) || ax0 > PAD_DEADZONE;
+        gdleft = gpBtn(gp, 14),
+        gdright = gpBtn(gp, 15),
+        gleft = gdleft || ax0 < -PAD_DEADZONE,
+        gright = gdright || ax0 > PAD_DEADZONE;
       if (
         ga || gb || gx || gy || grt || gview || gmenu || gup || gdown ||
-        gleft || gright
+        gleft || gright || gsteer !== 0
       ) {
         activePadIndex = gp.index;
       }
@@ -2281,6 +2302,9 @@
       down ||= gdown;
       left ||= gleft;
       right ||= gright;
+      dleft ||= gdleft;
+      dright ||= gdright;
+      if (Math.abs(gsteer) > Math.abs(steer)) steer = gsteer;
     }
     padThrustHeld = a || rt;
     const edge = (k, cur) => cur && !padPrev[k];
@@ -2305,6 +2329,7 @@
     }
     if (saveModalOpen) {
       setPadMask(0);
+      setPadSteer(0);
       if (stepPadRepeat("up", up, dt)) moveSaveModalFocus(-1);
       if (stepPadRepeat("down", down, dt)) moveSaveModalFocus(1);
       if (stepPadRepeat("left", left, dt) && saveModalFocus === 0) {
@@ -2322,13 +2347,16 @@
       if (mode === "game") {
         if (menuEdge) {
           setPadMask(0);
+          setPadSteer(0);
           pause();
         } else {
-          setPadMask((left ? 1 : 0) | (right ? 2 : 0) | (padThrustHeld ? 4 : 0));
+          setPadMask((dleft ? 1 : 0) | (dright ? 2 : 0) | (padThrustHeld ? 4 : 0));
+          setPadSteer(steer);
         }
         for (const k in padRepeat) padRepeat[k] = 0;
       } else {
         setPadMask(0);
+        setPadSteer(0);
         if (stepPadRepeat("up", up, dt)) moveSelection(-1);
         if (stepPadRepeat("down", down, dt)) moveSelection(1);
         if (stepPadRepeat("left", left, dt)) adjustMenuSetting(-1);
@@ -2367,6 +2395,7 @@
     if (!pads.length) {
       activePadIndex = -1;
       setPadMask(0);
+      setPadSteer(0);
     }
   });
   const kmap = {
@@ -2573,6 +2602,7 @@
     heldThrust.clear();
     keys = 0;
     pad = 0;
+    setPadSteer(0);
     clearTouches();
     setCursorHidden(false);
     syncStartInput();
@@ -2819,6 +2849,9 @@
       },
       get padMask() {
         return pad;
+      },
+      get padSteer() {
+        return padSteer;
       },
       get gamepadConnected() {
         return gamepadConnected;
