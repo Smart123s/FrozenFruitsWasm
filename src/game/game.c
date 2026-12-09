@@ -36,7 +36,7 @@ static int ec, pc, room, hub, retx, rety, colour, bomb, fruits, status, events,
 /* Original 407080: 3=wait for release, 2=wait for press,
    1=wait for release, 0=running. All fresh loads start in state 3. */
 static int startwait;
-static int oldswitch = -1, hitice, bombcolour;
+static int oldswitch = -1, hitice, gravity_pads, bombcolour;
 static float bombclock, winx, winy;
 static float x, y, prev_x, prev_y, vx, vy, delay, clockt, iceSpeed, steerLock,
     noSteer, analog_steer;
@@ -333,12 +333,8 @@ static int contact(int tx, int ty) {
     }
     return 1;
   }
-  if (t == 81) {
-    vy = -1;
-    return 0;
-  }
-  if (t == 82) {
-    vy = 1;
+  if (between(t, 81, 82)) {
+    gravity_pads |= t - 80;
     return 0;
   }
   if (bomb && t == 13) {
@@ -846,6 +842,7 @@ EXPORT void tick(int keys, float dt) {
   y = clamp(ny, 8, H * TH - 8);
   /* Closed map edges act as solid surfaces even where the edge tile is empty. */
   hitice = 0;
+  gravity_pads = 0;
   int bounced = 0;
   int c = collision(x, y, 0, -1);
   if (c == 2 || status == 1)
@@ -893,10 +890,11 @@ EXPORT void tick(int keys, float dt) {
   }
   int tx = fl(x / TW), ty = fl(y / TH);
   int centre = get(tx, ty);
-  if (centre == 81)
-    vy = -1;
-  if (centre == 82)
-    vy = 1;
+  if (between(centre, 81, 82))
+    gravity_pads |= centre - 80;
+  /* The originals resolve up pads first, then down pads. */
+  if (gravity_pads)
+    vy = gravity_pads & 2 ? 1 : -1;
   teleport(centre);
   if (oldswitch >= 0 && ab((oldswitch % W) * TW + 16 - x) > 36)
     oldswitch = -1;

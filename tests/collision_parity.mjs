@@ -60,6 +60,15 @@ try {
   assert.ok(c.get_vx() < 0 && c.get_vy() < 0, "both solid surfaces bounce the ball");
   assert.ok(Math.abs(c.get_vy() + 2000 / 15) < .01, "ice retains thrust speed");
 
+  fixture([[6, 7, 81]]);
+  c.test_ball(230, 225, 0, 1, 0, 0);
+  c.tick(0, 0);
+  assert.ok(c.get_vy() < 0, "an up pad redirects the ball up");
+  fixture([[6, 7, 81], [7, 7, 82]]);
+  c.test_ball(230, 225, 0, -1, 0, 0);
+  c.tick(0, 0);
+  assert.ok(c.get_vy() > 0, "the down pad takes precedence when both are touched");
+
   console.log("PASS: original ball collision behavior");
 } finally {
   fs.rmSync(out, { force: true });
