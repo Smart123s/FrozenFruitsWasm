@@ -828,31 +828,26 @@ EXPORT void tick(int keys, float dt) {
   }
   float speed = ice ? iceSpeed : ((keys & 4) ? 2 * UNIT : UNIT);
   float nx = x + vx * dt, ny = y + vy * speed * dt;
-  if (room <= 4 && nx < 8 && room > 1 && pass(get(0, fl(y / TH)))) {
+  int left_edge = nx <= 8 && nx < x, right_edge = nx >= W * TW - 8 && nx > x;
+  int top_edge = ny <= 8 && ny < y, bottom_edge = ny >= H * TH - 8 && ny > y;
+  if (room <= 4 && left_edge && room > 1 && pass(get(0, fl(y / TH)))) {
     load(room - 1, 22, room == 3 ? 12 : room == 4 ? 16 : 17);
     startwait = 0;
     return;
   }
-  if (room <= 3 && nx > W * TW - 8 && pass(get(W - 1, fl(y / TH)))) {
+  if (room <= 3 && right_edge && pass(get(W - 1, fl(y / TH)))) {
     load(room + 1, 1, room == 1 ? 17 : room == 2 ? 12 : 17);
     startwait = 0;
     return;
   }
-  if (nx < 8)
-    nx = 8;
-  if (nx > W * TW - 8)
-    nx = W * TW - 8;
-  if (ny < 8)
-    ny = 8;
-  if (ny > H * TH - 8)
-    ny = H * TH - 8;
-  x = nx;
-  y = ny;
+  x = clamp(nx, 8, W * TW - 8);
+  y = clamp(ny, 8, H * TH - 8);
+  /* Closed map edges act as solid surfaces even where the edge tile is empty. */
   hitice = 0;
   int c = collision(x, y, 0, -1);
   if (c == 2 || status == 1)
     return;
-  if (c) {
+  if (c || left_edge) {
     if (steerLock <= 0 || vx < 0)
       events |= 128;
     vx = UNIT;
@@ -866,7 +861,7 @@ EXPORT void tick(int keys, float dt) {
   c = collision(x, y, 0, 1);
   if (c == 2 || status == 1)
     return;
-  if (c) {
+  if (c || right_edge) {
     if (steerLock <= 0 || vx > 0)
       events |= 128;
     vx = -UNIT;
@@ -880,7 +875,7 @@ EXPORT void tick(int keys, float dt) {
   c = collision(x, y, 1, 1);
   if (c == 2 || status == 1)
     return;
-  if (c) {
+  if (c || bottom_edge) {
     if (vy > 0)
       events |= 128;
     vy = -1;
@@ -893,7 +888,7 @@ EXPORT void tick(int keys, float dt) {
   c = collision(x, y, 1, -1);
   if (c == 2 || status == 1)
     return;
-  if (c) {
+  if (c || top_edge) {
     if (vy < 0)
       events |= 128;
     vy = 1;
@@ -902,10 +897,6 @@ EXPORT void tick(int keys, float dt) {
     else
       iceSpeed = speed;
   }
-  if (y <= 8)
-    vy = 1;
-  if (y >= H * TH - 8)
-    vy = -1;
   int tx = fl(x / TW), ty = fl(y / TH);
   if (get(tx, ty) == 81)
     vy = -1;

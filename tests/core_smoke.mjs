@@ -88,11 +88,13 @@ const off = (14 - 1) * 481,
   tick = (n, k = 0) => {
     for (let i = 0; i < n; i++) c.tick(k, 1 / 120);
   };
-function fixture(tiles) {
+function fixture(tiles, border = 7) {
   buf.set(data);
   buf.fill(34, off, off + 480);
   for (let i = 0; i < 480; i++) {
-    if (i < 24 || i >= 456 || i % 24 === 0 || i % 24 === 23) buf[off + i] = 7;
+    if (i < 24 || i >= 456 || i % 24 === 0 || i % 24 === 23) {
+      buf[off + i] = border;
+    }
   }
   for (const [x, y, t] of tiles) buf[off + y * 24 + x] = t;
   c.practice_room(1);
@@ -198,6 +200,48 @@ fixture([[10, 10, 35], [10, 11, 57], [10, 9, 7], [3, 3, 22]]);
 tick(60);
 assert.equal(c.get_ice(), 0, "normal wall thaws ball");
 assert.equal(c.get_ball_tile(), 35);
+// The original map with an ice floor and an open ceiling relies on the
+// outer boundary to restore steering and normal vertical speed.
+buf.set(data);
+c.practice_room(22);
+start();
+for (let i = 0; i < 600 && !c.get_ice(); i++) tick(1, 4);
+assert.equal(c.get_ice(), 1, "the ice floor freezes the ball");
+assert.ok(c.get_vy() < 0);
+c.get_events();
+for (let i = 0; i < 600 && c.get_vy() < 0; i++) tick(1);
+assert.equal(c.get_y(), 8);
+assert.equal(c.get_ice(), 0, "the open ceiling thaws the ball");
+assert.ok(Math.abs(c.get_vy() - 1000 / 15) < .01);
+assert.ok(c.get_events() & 128, "the open ceiling plays the bounce sound");
+
+for (const [key, spawnCol, edgeCol, direction] of [
+  [1, 1, 0, -1],
+  [2, 22, 23, 1],
+]) {
+  const edge = key === 1 ? 8 : 24 * 33 - 8;
+  fixture([
+    [spawnCol, 10, 35],
+    [spawnCol, 11, 57],
+    [edgeCol, 11, 57],
+    [3, 3, 22],
+  ], 34);
+  for (let i = 0; i < 60 && !c.get_ice(); i++) tick(1, key | 4);
+  assert.equal(c.get_ice(), 1, "the ball freezes while moving toward an open side");
+  assert.ok(c.get_vx() * direction > 0);
+  for (let i = 0; i < 60 && c.get_x() !== edge; i++) tick(1);
+  assert.equal(c.get_x(), edge);
+  assert.equal(c.get_ice(), 0, "an open side thaws the ball");
+  assert.ok(c.get_vx() * direction < 0, "the ball bounces away from the side");
+}
+
+fixture([[10, 18, 35], [10, 17, 57], [3, 3, 22]], 34);
+for (let i = 0; i < 180 && !c.get_ice(); i++) tick(1, 4);
+assert.equal(c.get_ice(), 1, "the ice above the ball freezes it on ascent");
+assert.ok(c.get_vy() > 0);
+for (let i = 0; i < 180 && c.get_vy() > 0; i++) tick(1);
+assert.equal(c.get_y(), 20 * 30 - 8);
+assert.equal(c.get_ice(), 0, "the open floor thaws the ball");
 // Guardians preserve hose and fall onto (not through) a floor, then walk.
 fixture([[3, 3, 35], [8, 5, 58], [8, 8, 22], [7, 7, 7], [9, 8, 7], [10, 8, 7], [
   11,
@@ -526,5 +570,5 @@ assert.equal(c.get_room(), 4);
   assert.ok(c.enemy_x(0) !== wx0, "enemy moves while winning");
 }
 console.log(
-  "PASS: no WASM imports; 35 original maps; matching fruit, mismatched fruit, switch, bomb bounce, teleport, portal animation, skull destruction, ice speed/steering lock, water, spark directions, 44px zeppelin hitbox, guardian patrols/hoses, real hub tube, campaign star, save flag, vertical side-probe collision, and enemy motion during death/win.",
+  "PASS: no WASM imports; 35 original maps; matching fruit, mismatched fruit, switch, bomb bounce, teleport, portal animation, skull destruction, ice speed/steering lock and map-edge thawing, water, spark directions, 44px zeppelin hitbox, guardian patrols/hoses, real hub tube, campaign star, save flag, vertical side-probe collision, and enemy motion during death/win.",
 );
