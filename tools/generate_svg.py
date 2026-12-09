@@ -184,10 +184,13 @@ def build_tilemap(game_num: int) -> str:
         '<svg xmlns="http://www.w3.org/2000/svg" width="463" height="449" viewBox="0 0 463 449">',
         "<defs>",
         '<clipPath id="wood-clip"><rect x="2.5" y="2.5" width="28" height="25"/></clipPath>',
-        '<linearGradient id="candy-band" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="14.9321" y2="16.4253" spreadMethod="repeat">'
-        '<stop offset="0%" stop-color="#56182a"/><stop offset="22%" stop-color="#802c44"/>'
-        '<stop offset="44%" stop-color="#bc7288"/><stop offset="52%" stop-color="#f8e6ea"/>'
-        '<stop offset="86%" stop-color="#f8e6ea"/><stop offset="93%" stop-color="#96425a"/>'
+        '<linearGradient id="candy-band" x1="0" y1="0" x2="1" y2="1">'
+        '<stop offset="0%" stop-color="#56182a"/><stop offset="11%" stop-color="#802c44"/>'
+        '<stop offset="22%" stop-color="#bc7288"/><stop offset="26%" stop-color="#f8e6ea"/>'
+        '<stop offset="43%" stop-color="#f8e6ea"/><stop offset="46.5%" stop-color="#96425a"/>'
+        '<stop offset="50%" stop-color="#56182a"/><stop offset="61%" stop-color="#802c44"/>'
+        '<stop offset="72%" stop-color="#bc7288"/><stop offset="76%" stop-color="#f8e6ea"/>'
+        '<stop offset="93%" stop-color="#f8e6ea"/><stop offset="96.5%" stop-color="#96425a"/>'
         '<stop offset="100%" stop-color="#56182a"/></linearGradient>',
         '<linearGradient id="rainbow" x1="0" y1="0" x2="0" y2="1">'
         '<stop offset="0%" stop-color="#fff048"/><stop offset="22%" stop-color="#ff80c8"/>'

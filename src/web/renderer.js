@@ -386,7 +386,7 @@ window.FrozenRenderer = (() => {
       gl.uniform4f(quadLoc.view, viewX, viewY, viewSX, viewSY);
       gl.uniform2f(quadLoc.texNative, entry.nativeW, entry.nativeH);
       gl.uniform2f(quadLoc.texPx, entry.pxW, entry.pxH);
-      gl.uniform1f(quadLoc.inset, entry.linear ? 1.0 : 0.0);
+      gl.uniform1f(quadLoc.inset, 1.0);
       gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, batch.subarray(0, batchCount * 8));
       drawInstanced(gl.TRIANGLE_STRIP, 0, 4, batchCount);
@@ -405,7 +405,7 @@ window.FrozenRenderer = (() => {
       gl.uniform4f(quadLoc.view, viewX, viewY, viewSX, viewSY);
       gl.uniform2f(quadLoc.texNative, entry.nativeW, entry.nativeH);
       gl.uniform2f(quadLoc.texPx, entry.pxW, entry.pxH);
-      gl.uniform1f(quadLoc.inset, entry.linear ? 1.0 : 0.0);
+      gl.uniform1f(quadLoc.inset, 1.0);
       gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
       // Upload directly from WASM linear memory view in chunks if > MAX_BATCH.
       let offset = 0;
