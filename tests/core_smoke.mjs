@@ -550,6 +550,15 @@ c.select_hub(0);
 assert.equal(c.get_room(), 4);
 c.select_hub(5);
 assert.equal(c.get_room(), 4);
+for (const [hub, y] of [[2, 519], [3, 369], [4, 519]]) {
+  c.select_hub(hub);
+  start();
+  for (let i = 0; i < 60 && c.get_room() === hub; i++) tick(1, 1);
+  assert.equal(c.get_room(), hub - 1, "leftward hub crossing");
+  assert.equal(c.get_x(), 769, "arrive at the rightmost tile");
+  assert.equal(c.get_y(), y);
+  assert.equal(c.get_waiting(), 0, "play continues across the hub boundary");
+}
 // Enemies keep moving during death (until death menu is ready) and during win.
 {
   // Death: ball hits spike at (10, 11), zeppelin at (5, 5) keeps moving while dying,

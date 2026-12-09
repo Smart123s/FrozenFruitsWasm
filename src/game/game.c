@@ -838,7 +838,7 @@ EXPORT void tick(int keys, float dt) {
   int left_edge = nx <= 8 && nx < x, right_edge = nx >= W * TW - 8 && nx > x;
   int top_edge = ny <= 8 && ny < y, bottom_edge = ny >= H * TH - 8 && ny > y;
   if (room <= 4 && left_edge && room > 1 && pass(get(0, fl(y / TH)))) {
-    load(room - 1, 22, room == 3 ? 12 : room == 4 ? 16 : 17);
+    load(room - 1, W - 1, room == 3 ? 12 : 17);
     startwait = 0;
     return;
   }
