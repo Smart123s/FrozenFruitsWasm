@@ -53,6 +53,13 @@
     selection = 0,
     keys = 0,
     touch = 0,
+    pad = 0,
+    padThrustHeld = false,
+    activePadIndex = -1,
+    gamepadConnected = false,
+    rumbleUntil = 0,
+    rumblePriority = 0,
+    rumbleHistory = [],
     last = performance.now(),
     accum = 0,
     renderAlpha = 1,
@@ -1182,7 +1189,12 @@
     if (ev & 256) playSound("explosionflyer.wav");
     if (ev & 512) playSound("flushsound.wav");
     if (ev & 4) playSound("explosionfeind.wav");
-    if (ev & 8) playSound("explosionbig.wav");
+    if (ev & 8) {
+      playSound("explosionbig.wav");
+      rumble(280, 0.75, 0.55, 2, "death");
+    } else if (ev & (256 | 512)) {
+      rumble(65, 0.35, 0.45, 1, "block");
+    }
     if (ev & 16) playSound(completionSound());
     if (ev & 64) playSound("woosh.wav");
     if (ev & 128) playSound("bouncesound.wav", 10 ** (-10 / 20));
@@ -1202,10 +1214,11 @@
     let dt = Math.max(0, Math.min(.1, (t - last) / 1000));
     last = t;
     titleAge += dt;
+    pollGamepad(dt);
     if (mode === "game") {
       accum += dt * speedFactor();
       while (accum >= 1 / 120 && mode === "game") {
-        core.tick(keys | touch, 1 / 120);
+        core.tick(keys | touch | pad, 1 / 120);
         consume();
         accum -= 1 / 120;
       }
@@ -1242,6 +1255,7 @@
     mode = m;
     selection = s;
     keys = m === "game" && heldThrust.size ? 4 : 0;
+    pad = m === "game" && padThrustHeld ? 4 : 0;
     clearTouches();
     cvs.focus({ preventScroll: true });
     render();
@@ -1668,9 +1682,232 @@
   // edges with zero elapsed time so the original start handshake is reliable.
   function syncStartInput() {
     if (core && mode === "game" && core.get_waiting()) {
-      core.tick(keys | touch, 0);
+      core.tick(keys | touch | pad, 0);
     }
   }
+  const PAD_DEADZONE = 0.35;
+  const PAD_REPEAT_DELAY = 0.35;
+  const PAD_REPEAT_RATE = 0.11;
+  const padPrev = {
+    a: false,
+    b: false,
+    x: false,
+    y: false,
+    view: false,
+    menu: false,
+    up: false,
+    down: false,
+    left: false,
+    right: false,
+  };
+  const padRepeat = { up: 0, down: 0, left: 0, right: 0 };
+  function connectedGamepads() {
+    if (typeof navigator.getGamepads !== "function") return [];
+    try {
+      const list = navigator.getGamepads();
+      if (!list) return [];
+      const out = [];
+      for (let i = 0; i < list.length; i++) {
+        const gp = list[i];
+        if (gp && gp.connected) out.push(gp);
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  }
+  function gpBtn(gp, idx, thresh = 0.5) {
+    const b = gp.buttons?.[idx];
+    return !!(b && (b.pressed || b.value >= thresh));
+  }
+  function padActuator(gp) {
+    return gp?.vibrationActuator || gp?.hapticActuators?.[0] || null;
+  }
+  function rumble(duration, strong, weak, priority = 1, kind = "block") {
+    if (!isFocused()) return;
+    const now = performance.now();
+    if (now < rumbleUntil && priority < rumblePriority) return;
+    const pads = connectedGamepads();
+    if (!pads.length) return;
+    const active = pads.find((gp) => gp.index === activePadIndex);
+    const act = padActuator(active) ||
+      pads.map(padActuator).find((a) => a) || null;
+    if (!act) return;
+    rumbleUntil = now + duration;
+    rumblePriority = priority;
+    rumbleHistory.push({ kind, duration, strong, weak });
+    if (rumbleHistory.length > 50) rumbleHistory.shift();
+    try {
+      if (typeof act.playEffect === "function") {
+        const p = act.playEffect("dual-rumble", {
+          startDelay: 0,
+          duration,
+          strongMagnitude: strong,
+          weakMagnitude: weak,
+        });
+        if (p && typeof p.catch === "function") p.catch(() => {});
+      } else if (typeof act.pulse === "function") {
+        const p = act.pulse(Math.max(strong, weak), duration);
+        if (p && typeof p.catch === "function") p.catch(() => {});
+      }
+    } catch {}
+  }
+  function setPadMask(next) {
+    if (next !== pad) {
+      pad = next;
+      syncStartInput();
+    }
+  }
+  function syncGamepadHint(connected) {
+    if (connected === gamepadConnected) return;
+    gamepadConnected = connected;
+    const hint = $("gamepad-hint");
+    if (hint) hint.hidden = !connected;
+  }
+  function adjustMenuSetting(d) {
+    if (!["main", "pause", "death"].includes(mode)) return;
+    if (selection === 3) changeSpeed(d);
+    else if (selection === 4) changeScale(d);
+    else if (selection === 5) changeMusic(d);
+    else if (selection === 6) changeSound(d);
+    else if (selection === 7) toggleTextures(d);
+  }
+  function stepPadRepeat(name, active, dt) {
+    if (!active) {
+      padRepeat[name] = 0;
+      return false;
+    }
+    if (!padPrev[name]) {
+      padRepeat[name] = PAD_REPEAT_DELAY;
+      return true;
+    }
+    padRepeat[name] -= dt;
+    if (padRepeat[name] <= 0) {
+      padRepeat[name] = PAD_REPEAT_RATE;
+      return true;
+    }
+    return false;
+  }
+  function pollGamepad(dt) {
+    if (!core) return;
+    const pads = connectedGamepads();
+    syncGamepadHint(pads.length > 0);
+    if (!pads.length || !isFocused()) {
+      padThrustHeld = false;
+      setPadMask(0);
+      for (const k in padRepeat) padRepeat[k] = 0;
+      if (!pads.length) {
+        activePadIndex = -1;
+        for (const k in padPrev) padPrev[k] = false;
+      }
+      return;
+    }
+    let a = false,
+      b = false,
+      x = false,
+      y = false,
+      rt = false,
+      view = false,
+      menu = false,
+      up = false,
+      down = false,
+      left = false,
+      right = false;
+    for (const gp of pads) {
+      const ax0 = gp.axes?.[0] ?? 0,
+        ax1 = gp.axes?.[1] ?? 0;
+      const ga = gpBtn(gp, 0),
+        gb = gpBtn(gp, 1),
+        gx = gpBtn(gp, 2),
+        gy = gpBtn(gp, 3),
+        grt = gpBtn(gp, 7, 0.25),
+        gview = gpBtn(gp, 8),
+        gmenu = gpBtn(gp, 9),
+        gup = gpBtn(gp, 12) || ax1 < -PAD_DEADZONE,
+        gdown = gpBtn(gp, 13) || ax1 > PAD_DEADZONE,
+        gleft = gpBtn(gp, 14) || ax0 < -PAD_DEADZONE,
+        gright = gpBtn(gp, 15) || ax0 > PAD_DEADZONE;
+      if (
+        ga || gb || gx || gy || grt || gview || gmenu || gup || gdown ||
+        gleft || gright
+      ) {
+        activePadIndex = gp.index;
+      }
+      a ||= ga;
+      b ||= gb;
+      x ||= gx;
+      y ||= gy;
+      rt ||= grt;
+      view ||= gview;
+      menu ||= gmenu;
+      up ||= gup;
+      down ||= gdown;
+      left ||= gleft;
+      right ||= gright;
+    }
+    padThrustHeld = a || rt;
+    const edge = (k, cur) => cur && !padPrev[k];
+    const aEdge = edge("a", a),
+      bEdge = edge("b", b),
+      xEdge = edge("x", x),
+      yEdge = edge("y", y),
+      viewEdge = edge("view", view),
+      menuEdge = edge("menu", menu);
+    if (
+      aEdge || bEdge || xEdge || yEdge || viewEdge || menuEdge ||
+      edge("up", up) || edge("down", down) || edge("left", left) ||
+      edge("right", right)
+    ) {
+      unlockAudio();
+    }
+    if (viewEdge) fullscreen();
+    if (xEdge || yEdge) toggleTextures(1);
+    if (mode === "game") {
+      if (menuEdge) {
+        setPadMask(0);
+        pause();
+      } else {
+        setPadMask((left ? 1 : 0) | (right ? 2 : 0) | (padThrustHeld ? 4 : 0));
+      }
+      for (const k in padRepeat) padRepeat[k] = 0;
+    } else {
+      setPadMask(0);
+      if (stepPadRepeat("up", up, dt)) moveSelection(-1);
+      if (stepPadRepeat("down", down, dt)) moveSelection(1);
+      if (stepPadRepeat("left", left, dt)) adjustMenuSetting(-1);
+      if (stepPadRepeat("right", right, dt)) adjustMenuSetting(1);
+      if (aEdge) activate();
+      else if (bEdge || menuEdge) {
+        if (mode === "pause") setMode("game");
+        else if (mode === "instructions" || mode === "quit") {
+          setMode("main");
+          tryMusic();
+        }
+      }
+    }
+    padPrev.a = a;
+    padPrev.b = b;
+    padPrev.x = x;
+    padPrev.y = y;
+    padPrev.view = view;
+    padPrev.menu = menu;
+    padPrev.up = up;
+    padPrev.down = down;
+    padPrev.left = left;
+    padPrev.right = right;
+  }
+  addEventListener("gamepadconnected", (e) => {
+    if (e.gamepad) activePadIndex = e.gamepad.index;
+    syncGamepadHint(true);
+  });
+  addEventListener("gamepaddisconnected", () => {
+    const pads = connectedGamepads();
+    syncGamepadHint(pads.length > 0);
+    if (!pads.length) {
+      activePadIndex = -1;
+      setPadMask(0);
+    }
+  });
   const kmap = {
     ArrowLeft: 1,
     ArrowRight: 2,
@@ -1859,6 +2096,7 @@
     windowFocused = false;
     heldThrust.clear();
     keys = 0;
+    pad = 0;
     clearTouches();
     syncStartInput();
     syncAudioFocus();
@@ -2076,6 +2314,15 @@
       },
       get touchMask() {
         return touch;
+      },
+      get padMask() {
+        return pad;
+      },
+      get gamepadConnected() {
+        return gamepadConnected;
+      },
+      get rumbleHistory() {
+        return rumbleHistory;
       },
       get speed() {
         return settings.speed;
