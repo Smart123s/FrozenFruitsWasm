@@ -312,7 +312,6 @@ static int contact(int tx, int ty) {
   }
   if (t == 57) {
     bomb = 0;
-    ice = 1;
     hitice = 1;
     return 1;
   }
@@ -847,57 +846,49 @@ EXPORT void tick(int keys, float dt) {
   y = clamp(ny, 8, H * TH - 8);
   /* Closed map edges act as solid surfaces even where the edge tile is empty. */
   hitice = 0;
+  int bounced = 0;
   int c = collision(x, y, 0, -1);
   if (c == 2 || status == 1)
     return;
   if (c || left_edge) {
+    bounced = 1;
     if (steerLock <= 0 || vx < 0)
       events |= 128;
     vx = UNIT;
     steerLock = .3f;
-    if (!hitice)
-      ice = 0;
-    else
-      iceSpeed = speed;
   }
-  hitice = 0;
   c = collision(x, y, 0, 1);
   if (c == 2 || status == 1)
     return;
   if (c || right_edge) {
+    bounced = 1;
     if (steerLock <= 0 || vx > 0)
       events |= 128;
     vx = -UNIT;
     steerLock = .3f;
-    if (!hitice)
-      ice = 0;
-    else
-      iceSpeed = speed;
   }
-  hitice = 0;
   c = collision(x, y, 1, 1);
   if (c == 2 || status == 1)
     return;
   if (c || bottom_edge) {
+    bounced = 1;
     if (vy > 0)
       events |= 128;
     vy = -1;
-    if (!hitice)
-      ice = 0;
-    else
-      iceSpeed = speed;
   }
-  hitice = 0;
   c = collision(x, y, 1, -1);
   if (c == 2 || status == 1)
     return;
   if (c || top_edge) {
+    bounced = 1;
     if (vy < 0)
       events |= 128;
     vy = 1;
-    if (!hitice)
-      ice = 0;
-    else
+  }
+  /* Ice takes precedence over other solid surfaces hit in the same tick. */
+  if (bounced) {
+    ice = hitice;
+    if (ice)
       iceSpeed = speed;
   }
   int tx = fl(x / TW), ty = fl(y / TH);

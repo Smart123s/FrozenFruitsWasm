@@ -53,6 +53,13 @@ try {
   assert.deepEqual([c.get_x(), c.get_y()], [578, 284], "nearby portals can be chained");
   assert.ok(c.get_events() & 64);
 
+  fixture([[11, 10, 57], [10, 11, 7]]);
+  c.test_ball(357, 323, 100, 1, 0, 0);
+  c.tick(4, 0);
+  assert.equal(c.get_ice(), 1, "the floor contact cannot override the ice contact");
+  assert.ok(c.get_vx() < 0 && c.get_vy() < 0, "both solid surfaces bounce the ball");
+  assert.ok(Math.abs(c.get_vy() + 2000 / 15) < .01, "ice retains thrust speed");
+
   console.log("PASS: original ball collision behavior");
 } finally {
   fs.rmSync(out, { force: true });
