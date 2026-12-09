@@ -64,6 +64,7 @@
     padThrustHeld = false,
     activePadIndex = -1,
     gamepadConnected = false,
+    vibrationsAvailable = false,
     rumbleUntil = 0,
     rumblePriority = 0,
     rumbleHistory = [],
@@ -842,13 +843,13 @@
       14,
     );
   }
-  function label(str, x, y, style = 0) {
+  function label(str, x, y, style = 0, advance = 10) {
     let bar = ["", "B", "C", "D"][style] || "";
     if (bar) glyph(bar, x - 10, y);
     for (let ch of str) {
       if (bar) glyph(bar, x, y);
       glyph(ch, x, y);
-      x += 10;
+      x += advance;
       if (ch === "m" || ch === "w") {
         if (bar) glyph(bar, x, y);
         glyph(ch.toUpperCase(), x, y);
@@ -1070,10 +1071,19 @@
     row("sound options", 19, 108, 5);
     const tv = "(" + settings.textures + ")";
     row("textures", 19, 128, 6, 0, tv, 109 + (100 - tv.length * 10) / 2);
-    const vv = settings.vibrations ? "(on)" : "(off)";
-    row("vibrations", 19, 148, 7, 0, vv, 109 + (100 - vv.length * 10) / 2);
+    vibrationRow(19, 148);
     row("instructions", 19, 168, 8);
     row("quit game", 19, 188, 9);
+  }
+  function vibrationRow(x, y) {
+    if (vibrationsAvailable) {
+      const value = settings.vibrations ? "(on)" : "(off)";
+      row("vibrations", x, y, 7, 0, value, x + 90 + (100 - value.length * 10) / 2);
+    } else {
+      row("vibrations", x, y, 7);
+      // Eleven glyphs fit in the remaining 100 pixels with a nine-pixel advance.
+      label("unavailable", x + 100, y, 0, 9);
+    }
   }
   function savesMenu() {
     panel(0, 0, 7, 7);
@@ -1366,16 +1376,7 @@
       tv,
       xx + 90 + (100 - tv.length * 10) / 2,
     );
-    const vv = settings.vibrations ? "(on)" : "(off)";
-    row(
-      "vibrations",
-      xx,
-      yy + 20 * j++,
-      7,
-      0,
-      vv,
-      xx + 90 + (100 - vv.length * 10) / 2,
-    );
+    vibrationRow(xx, yy + 20 * j++);
     row("back to main menu", xx, yy + 20 * j++, 8);
   }
   function nativeFullscreenEl() {
@@ -1843,6 +1844,7 @@
     render();
   }
   function toggleVibrations() {
+    if (!vibrationsAvailable) return;
     settings.vibrations = !settings.vibrations;
     playSound("bleep10.wav");
     updateSettings();
@@ -2180,8 +2182,14 @@
     const b = gp.buttons?.[idx];
     return !!(b && (b.pressed || b.value >= thresh));
   }
+  function supportsDualRumble(actuator) {
+    return typeof actuator?.playEffect === "function" &&
+      actuator.effects?.includes("dual-rumble") !== false;
+  }
   function padActuator(gp) {
-    return gp?.vibrationActuator || gp?.hapticActuators?.[0] || null;
+    return [gp?.vibrationActuator, gp?.hapticActuators?.[0]].find((actuator) =>
+      supportsDualRumble(actuator) || typeof actuator?.pulse === "function"
+    );
   }
   function rumble(duration, strong, weak, priority = 1, kind = "block") {
     if (!settings.vibrations || !isFocused()) return;
@@ -2198,7 +2206,7 @@
     rumbleHistory.push({ kind, duration, strong, weak });
     if (rumbleHistory.length > 50) rumbleHistory.shift();
     try {
-      if (typeof act.playEffect === "function") {
+      if (supportsDualRumble(act)) {
         const p = act.playEffect("dual-rumble", {
           startDelay: 0,
           duration,
@@ -2266,6 +2274,11 @@
     if (!core) return;
     const pads = connectedGamepads();
     syncGamepadHint(pads.length > 0);
+    const available = pads.some(padActuator);
+    if (available !== vibrationsAvailable) {
+      vibrationsAvailable = available;
+      dirty = true;
+    }
     if (!pads.length || !isFocused()) {
       padThrustHeld = false;
       setPadMask(0);
