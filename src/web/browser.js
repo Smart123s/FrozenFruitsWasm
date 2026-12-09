@@ -1297,7 +1297,7 @@
     }
     glr.setView(worldMargin, worldMarginY, 1, 1);
     if (room <= 4) hud();
-    if (activeGame === 2 && mode === "game" && namescreen && room >= 5 && room <= 39) {
+    if (activeGame === 2 && namescreen && room >= 5 && room <= 39) {
       const creator = FF2_CREATORS[room - 5];
       if (creator !== undefined) {
         glr.quad(
