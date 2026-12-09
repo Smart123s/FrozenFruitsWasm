@@ -41,6 +41,8 @@ static int ec, pc, room, hub, retx, rety, colour, bomb, fruits, status, events,
 /* Original 407080: 3=wait for release, 2=wait for press,
    1=wait for release, 0=running. All fresh loads start in state 3. */
 static int startwait;
+/* Debug cheats. They live in linear memory so RAM save states keep them. */
+static int noclip, invincible, freeze_enemies;
 static int oldswitch = -1, hitice, bombcolour;
 static int entering_tube = -1;
 static int bounce_tile, bounce_pan;
@@ -229,7 +231,7 @@ static void load(int r, int sx, int sy) {
   events |= 32;
 }
 static void die(void) {
-  if (status || room <= 4)
+  if (status || room <= 4 || invincible)
     return;
   ball_fragments();
   status = 1;
@@ -306,7 +308,8 @@ static void contact(BallHit hit) {
     return;
   }
   if (between(t, 14, 20)) {
-    if (t == 14 || t - 15 == colour || bomb) {
+    /* Invincible: skulls stay intact and simply act as walls. */
+    if (!invincible && (t == 14 || t - 15 == colour || bomb)) {
       smash(tx, ty);
       die();
     }
@@ -516,17 +519,21 @@ static void update_enemies(float dt) {
     Enemy *a = &e[i];
     if (!a->alive)
       continue;
-    a->t += dt;
     int t = a->kind;
-    if (t == 42 || t == 44) {
-      a->x += a->vx * dt;
-      float left = a->x - 16.5f;
-      if (enemywall(left + (a->vx > 0 ? 44 : 0), a->y))
-        a->vx = -a->vx;
-    } else if (t == 58)
-      guardian(a, dt);
-    else if (between(t, 73, 77))
-      spark(a, dt);
+    /* Frozen enemies keep their position and animation frame, but touching
+       one is still deadly unless invincibility is on. */
+    if (!freeze_enemies) {
+      a->t += dt;
+      if (t == 42 || t == 44) {
+        a->x += a->vx * dt;
+        float left = a->x - 16.5f;
+        if (enemywall(left + (a->vx > 0 ? 44 : 0), a->y))
+          a->vx = -a->vx;
+      } else if (t == 58)
+        guardian(a, dt);
+      else if (between(t, 73, 77))
+        spark(a, dt);
+    }
     if (a->alive && x >= a->x - 16.5f &&
         x <= a->x - 16.5f + (t == 42 || t == 44 ? 44 : 33) && y >= a->y - 15 &&
         y <= a->y + 15)
@@ -716,6 +723,79 @@ EXPORT int build_render_list(float alpha, int snap) {
   render_atlas_n = n - start;
   return n;
 }
+/* Debug menu hooks. */
+EXPORT void set_position(float nx, float ny) {
+  x = prev_x = clamp(nx, 8, W * TW - 8);
+  y = prev_y = clamp(ny, 8, H * TH - 8);
+  oldswitch = -1;
+}
+/* Velocity in pixels per second, as get_vx/get_vy report it. Horizontal
+   speed is held for one steering lock (like a wall bounce); vertical speed
+   lasts until the next bounce or gravity pad resets its magnitude. */
+EXPORT void set_velocity(float nvx, float nvy) {
+  vx = clamp(nvx, -2000, 2000);
+  noSteer = 0;
+  if (nvx != 0)
+    steerLock = .3f;
+  vy = clamp(nvy, -2000, 2000) / (ice ? iceSpeed : UNIT);
+}
+EXPORT void set_colour(int c) {
+  if (c >= 0 && c < 6)
+    colour = c;
+}
+EXPORT void set_ice(int on) {
+  ice = !!on;
+  if (ice)
+    iceSpeed = UNIT;
+}
+EXPORT void set_bomb(int on) {
+  bomb = !!on;
+  if (bomb) {
+    bombcolour = (randn() >> 16) % 6;
+    bombclock = 0;
+  }
+}
+EXPORT int get_noclip(void) { return noclip; }
+EXPORT void set_noclip(int on) { noclip = !!on; }
+EXPORT int get_freeze_enemies(void) { return freeze_enemies; }
+EXPORT void set_freeze_enemies(int on) { freeze_enemies = !!on; }
+EXPORT int get_invincible(void) { return invincible; }
+EXPORT void set_invincible(int on) { invincible = !!on; }
+/* Debug: enter or leave the start prompt. Entering uses the fresh-load
+   state 3 (release, press, release), so a held key cannot skip it. */
+EXPORT void set_waiting(int on) {
+  if (status || entering_tube >= 0)
+    return;
+  startwait = on ? 3 : 0;
+}
+/* Debug level shortcuts. Hubs have no death or completion. */
+EXPORT int in_level(void) { return !status && room > 4 && entering_tube < 0; }
+/* Suicide ignores invincibility. */
+EXPORT void suicide(void) {
+  if (!in_level())
+    return;
+  ball_fragments();
+  status = 1;
+  delay = 80.f / UNIT;
+  events |= 8;
+}
+/* Win as if the last fruit was smashed at the ball's position. */
+EXPORT void win_level(void) {
+  if (!in_level())
+    return;
+  fruits = 0;
+  complete();
+}
+/* Star editor: mark room i (0-34) solved and refresh its tube if it is on
+   screen in the current hub. */
+EXPORT void set_solved(int i, int on) {
+  if (i < 0 || i >= 35)
+    return;
+  solved[i] = on ? 1 : 0;
+  int tx = tubex[i] - 1, ty = tubey[i] - 1;
+  if (tubeid(tx, ty) == i && between(get(tx, ty), 101, 102))
+    put(tx, ty, solved[i] ? 102 : 101);
+}
 EXPORT void new_game(void) {
   practice = 0;
   hub = 1;
@@ -866,13 +946,20 @@ EXPORT void tick(int keys, float dt) {
   hitice = 0;
   for (int i = 0; i < BALL_SIDES; i++)
     hits[i] = collision(x, y, i >= BOTTOM, ball_dir[i], &gravity_pads);
+  /* Noclip: tiles are ignored entirely; only the map edges still bounce. */
+  if (noclip) {
+    gravity_pads = 0;
+    for (int i = 0; i < BALL_SIDES; i++)
+      hits[i].tile = 34;
+  }
   /* Colour switches are applied before checking any simultaneous skull hit.
      Use the sampled tiles for bounce even if an impact destroys a block. */
   for (int i = 0; i < BALL_SIDES; i++)
     if (between(hits[i].tile, 28, 33))
       touch_switch(hits[i]);
   for (int i = 0; i < BALL_SIDES; i++) {
-    contact(hits[i]);
+    if (!noclip)
+      contact(hits[i]);
     if (status == 1)
       return;
     int wall = !pass(hits[i].tile);
@@ -899,7 +986,7 @@ EXPORT void tick(int keys, float dt) {
       iceSpeed = speed;
   }
   int tx = fl(x / TW), ty = fl(y / TH);
-  int centre = get(tx, ty);
+  int centre = noclip ? 34 : get(tx, ty);
   if (between(centre, 81, 82))
     gravity_pads |= centre - 80;
   /* The originals resolve up pads first, then down pads. */

@@ -1130,14 +1130,10 @@
     row("quit game", 19, 188, 9);
   }
   function vibrationRow(x, y) {
-    if (vibrationsAvailable) {
-      const value = settings.vibrations ? "(on)" : "(off)";
-      row("vibrations", x, y, 7, 0, value, x + 90 + (100 - value.length * 10) / 2);
-    } else {
-      row("vibrations", x, y, 7);
-      // Eleven glyphs fit in the remaining 100 pixels with a nine-pixel advance.
-      label("unavailable", x + 100, y, 0, 9);
-    }
+    // "(none)" when no controller can rumble; the bitmap font has no "/".
+    const value = !vibrationsAvailable ? "(none)"
+      : settings.vibrations ? "(on)" : "(off)";
+    row("vibrations", x, y, 7, 0, value, x + 90 + (100 - value.length * 10) / 2);
   }
   function savesMenu() {
     panel(0, 0, 7, 7);
@@ -1348,6 +1344,7 @@
     glr.setView(worldMargin - cx, worldMarginY - cy, 1, 1);
     glr.drawWasmQuads("bg", renderBufView, bgN);
     glr.drawWasmQuads("atlas", renderBufView.subarray(bgN * 8), atN);
+    if (debugPrefs.hitboxes) drawHitboxes();
     if (core.get_status() === 2) {
       let t = clamp(130 - core.get_delay() * (1000 / 15), 0, 130);
       for (let i = 0; i < 8; i++) {
@@ -1386,6 +1383,30 @@
     }
     glr.clearClip();
     glr.setView(0, 0, 1, 1);
+  }
+  // Debug overlay, in world coordinates. Yellow: the tiles the four primary
+  // probes sample; cyan: the ball sprite; red: probe points and the box the
+  // ball's centre must enter for an enemy to kill it.
+  function outline(x, y, w, h, color) {
+    glr.rect(x, y, w, 1, color);
+    glr.rect(x, y + h - 1, w, 1, color);
+    glr.rect(x, y, 1, h, color);
+    glr.rect(x + w - 1, y, 1, h, color);
+  }
+  function drawHitboxes() {
+    for (let i = 0; i < core.enemy_count(); i++) {
+      if (core.enemy_tile(i) < 0) continue;
+      outline(core.enemy_x(i) - 16.5, core.enemy_y(i) - 15, core.enemy_width(i), 30, "#ff4d4d");
+    }
+    if (core.get_status() !== 0) return;
+    const bx = core.get_x(), by = core.get_y(),
+      probes = [[bx - 8, by], [bx + 7, by + 1], [bx - 1, by + 8], [bx, by - 7]];
+    for (const [px, py] of probes) {
+      outline(Math.floor(px / 33) * 33, Math.floor(py / 30) * 30, 33, 30, "#ffe14d");
+    }
+    outline(bx - 10, by - 9, 20, 20, "#4de1ff");
+    for (const [px, py] of probes) glr.rect(px - 1, py - 1, 3, 3, "#ff4d4d");
+    glr.rect(bx - 1, by - 1, 3, 3, "#ffffff");
   }
   function pauseMenu() {
     let dead = mode === "death",
@@ -1623,6 +1644,7 @@
     return 30 / (110 - settings.speed);
   }
   function frame(t) {
+    countFrame(t);
     let dt = Math.max(0, Math.min(.1, (t - last) / 1000));
     last = t;
     titleAge += dt;
@@ -1653,6 +1675,7 @@
       }
     }
     if (dirty) render();
+    syncDebug();
     requestAnimationFrame(frame);
   }
   function clearTouches() {
@@ -2117,10 +2140,9 @@
     };
   }
   watchDPR();
-  function switchGame(nextGame) {
-    const g = Number(nextGame) === 2 ? 2 : 1;
-    if (!core || g === activeGame) return;
-    save();
+  // Point the frontend (textures, progress, title) at game g without
+  // touching the engine state.
+  function useGameFrontend(g) {
     activeGame = g;
     settings.game = g;
     updateSettings();
@@ -2133,22 +2155,29 @@
     dirty = true;
     resetCamera = true;
     resetMenuBg();
-    new Uint8Array(core.memory.buffer, core.level_buffer(), 39 * 481).set(
-      levelBanks[g],
-    );
-    new Uint8Array(core.memory.buffer, core.save_buffer(), 35).set(progress);
-    core.new_game();
     document.title = (g === 2 ? "Frozen Fruits 2" : "Frozen Fruits") +
       " - Native WebAssembly";
     if ($("game-select").value !== String(g)) {
       $("game-select").value = String(g);
     }
+  }
+  function switchGame(nextGame) {
+    const g = Number(nextGame) === 2 ? 2 : 1;
+    if (!core || g === activeGame) return;
+    save();
+    useGameFrontend(g);
+    new Uint8Array(core.memory.buffer, core.level_buffer(), 39 * 481).set(
+      levelBanks[g],
+    );
+    new Uint8Array(core.memory.buffer, core.save_buffer(), 35).set(progress);
+    core.new_game();
     setMode("main");
   }
   $("game-select").onchange = (e) => {
     unlockAudio();
     switchGame(e.target.value);
     tryMusic();
+    syncDebug(true);
   };
   $("practice").onchange = (e) => {
     const v = e.target.value;
@@ -2187,6 +2216,480 @@
     o.textContent = "Room " + i;
     $("practice").append(o);
   }
+  // ---- Debug menu ----
+  const debugKey = "frozen-fruits-wasm-ram-state-v1",
+    debugPrefsKey = "frozen-fruits-wasm-debug-prefs-v1",
+    STATE_SLOTS = 4,
+    STATE_MAGIC = "FFRS",
+    STATE_VERSION = 2,
+    debugPlayModes = new Set(["game", "pause", "death"]);
+  // Debug options remembered across reloads. Ball state (frozen, bomb,
+  // colour...) is not an option and lives only in the game or a RAM state.
+  const debugDefaults = {
+    noclip: false,
+    invincible: false,
+    freezeEnemies: false,
+    teleport: false,
+    hitboxes: false,
+    slot: 1,
+  };
+  let debugOpen = false,
+    debugSyncAt = 0,
+    debugPrefs = { ...debugDefaults, ...read(debugPrefsKey, {}) },
+    fpsFrames = 0,
+    fpsAt = 0,
+    fps = 0;
+  debugPrefs.slot = clamp(Math.round(+debugPrefs.slot) || 1, 1, STATE_SLOTS);
+  function storeDebugPrefs() {
+    if (core) {
+      debugPrefs.noclip = !!core.get_noclip();
+      debugPrefs.invincible = !!core.get_invincible();
+      debugPrefs.freezeEnemies = !!core.get_freeze_enemies();
+    }
+    store(debugPrefsKey, debugPrefs);
+  }
+  function applyDebugPrefs() {
+    core.set_noclip(debugPrefs.noclip ? 1 : 0);
+    core.set_invincible(debugPrefs.invincible ? 1 : 0);
+    core.set_freeze_enemies(debugPrefs.freezeEnemies ? 1 : 0);
+    $("debug-teleport").checked = debugPrefs.teleport;
+    $("debug-hitboxes").checked = debugPrefs.hitboxes;
+    $("state-slot").value = String(debugPrefs.slot);
+    showLastSave();
+    dirty = true;
+  }
+  function countFrame(t) {
+    fpsFrames++;
+    if (t - fpsAt >= 1000) {
+      fps = Math.round(fpsFrames * 1000 / (t - fpsAt));
+      fpsFrames = 0;
+      fpsAt = t;
+    }
+  }
+  function setDebugOpen(open) {
+    debugOpen = open;
+    $("debug-panel").hidden = !open;
+    $("debug-toggle").setAttribute("aria-expanded", String(open));
+    if (open) syncDebug(true);
+  }
+  $("debug-toggle").onclick = () => setDebugOpen(!debugOpen);
+  $("debug-close").onclick = () => {
+    setDebugOpen(false);
+    cvs.focus({ preventScroll: true });
+  };
+  // Hand keyboard focus back to the game after a debug control is used, so
+  // arrows/space steer the ball again without an extra click.
+  function debugDone() {
+    dirty = true;
+    syncDebug(true);
+    cvs.focus({ preventScroll: true });
+  }
+  function syncDebug(force = false) {
+    if (!core || !debugOpen) return;
+    const now = performance.now();
+    if (!force && now - debugSyncAt < 100) return;
+    debugSyncAt = now;
+    const inPlay = debugPlayModes.has(mode),
+      active = document.activeElement;
+    for (const id of ["debug-x", "debug-y", "debug-vx", "debug-vy", "debug-colour", "debug-frozen", "debug-bomb", "debug-waiting"]) {
+      $(id).disabled = !inPlay;
+    }
+    $("debug-suicide").disabled = $("debug-win").disabled =
+      mode !== "game" || !core.in_level();
+    $("debug-waiting").checked = inPlay && !!core.get_waiting();
+    const setVal = (id, v) => {
+      if (active !== $(id) && $(id).value !== v) $(id).value = v;
+    };
+    setVal("debug-x", String(Math.round(core.get_x())));
+    setVal("debug-y", String(Math.round(core.get_y())));
+    setVal("debug-vx", String(Math.round(core.get_vx())));
+    setVal("debug-vy", String(Math.round(core.get_vy())));
+    setVal("debug-colour", String(core.get_colour()));
+    $("debug-noclip").checked = !!core.get_noclip();
+    $("debug-invincible").checked = !!core.get_invincible();
+    $("debug-freeze-enemies").checked = !!core.get_freeze_enemies();
+    $("debug-frozen").checked = !!core.get_ice();
+    $("debug-bomb").checked = !!core.get_bomb();
+    syncDebugInfo(inPlay);
+    syncStars();
+  }
+  function syncDebugInfo(inPlay) {
+    $("info-fps").textContent = String(fps);
+    if (!inPlay) {
+      for (const id of ["info-tile", "info-fruits", "info-enemies"]) {
+        $(id).textContent = "-";
+      }
+      return;
+    }
+    const tx = Math.floor(core.get_x() / 33), ty = Math.floor(core.get_y() / 30);
+    $("info-tile").textContent = `${core.get_map(ty * 24 + tx)} at (${tx}, ${ty})`;
+    $("info-fruits").textContent = String(core.get_fruits());
+    let alive = 0;
+    const total = core.enemy_count();
+    for (let i = 0; i < total; i++) if (core.enemy_tile(i) >= 0) alive++;
+    $("info-enemies").textContent = `${alive} alive / ${total}`;
+  }
+
+  // Star editor. Writes both the engine and the real progress of the current
+  // game, so the main menu and later campaign saves agree with it.
+  const starBoxes = [];
+  for (let i = 0; i < 35; i++) {
+    const label = document.createElement("label"),
+      box = document.createElement("input"),
+      num = document.createElement("span");
+    label.className = "debug-star";
+    label.title = "Room " + (i + 1);
+    box.type = "checkbox";
+    box.setAttribute("aria-label", "Room " + (i + 1) + " solved");
+    box.onchange = () => setStars([[i, box.checked]]);
+    num.textContent = String(i + 1);
+    label.append(box, num);
+    $("debug-stars").append(label);
+    starBoxes.push(box);
+  }
+  function solvedView() {
+    return new Uint8Array(core.memory.buffer, core.save_buffer(), 35);
+  }
+  function syncStars() {
+    const solved = solvedView();
+    let n = 0;
+    for (let i = 0; i < 35; i++) {
+      starBoxes[i].checked = !!solved[i];
+      n += !!solved[i];
+    }
+    $("stars-count").textContent = `(${n}/35)`;
+  }
+  function setStars(changes) {
+    if (!core) return;
+    for (const [i, on] of changes) {
+      core.set_solved(i, on ? 1 : 0);
+      progress[i] = on ? 1 : 0;
+    }
+    persistProgress();
+    debugDone();
+  }
+  $("stars-all").onclick = () => setStars(starBoxes.map((_, i) => [i, true]));
+  $("stars-none").onclick = () => setStars(starBoxes.map((_, i) => [i, false]));
+  function commitDebugPosition() {
+    if (!core || !debugPlayModes.has(mode)) return;
+    const nx = Number($("debug-x").value), ny = Number($("debug-y").value);
+    if (!Number.isFinite(nx) || !Number.isFinite(ny)) return;
+    core.set_position(nx, ny);
+    resetCamera = true;
+    debugDone();
+  }
+  function commitDebugVelocity() {
+    if (!core || !debugPlayModes.has(mode)) return;
+    const nvx = Number($("debug-vx").value), nvy = Number($("debug-vy").value);
+    if (!Number.isFinite(nvx) || !Number.isFinite(nvy)) return;
+    core.set_velocity(nvx, nvy);
+    debugDone();
+  }
+  $("debug-x").onchange = $("debug-y").onchange = commitDebugPosition;
+  $("debug-vx").onchange = $("debug-vy").onchange = commitDebugVelocity;
+  for (const [id, commit] of [
+    ["debug-x", commitDebugPosition],
+    ["debug-y", commitDebugPosition],
+    ["debug-vx", commitDebugVelocity],
+    ["debug-vy", commitDebugVelocity],
+  ]) {
+    $(id).addEventListener("keydown", (e) => {
+      if (e.key === "Enter") commit();
+      else if (e.key === "Escape") debugDone();
+    });
+  }
+  $("debug-colour").onchange = (e) => {
+    if (core) core.set_colour(+e.target.value);
+    debugDone();
+  };
+  $("debug-noclip").onchange = (e) => {
+    if (core) core.set_noclip(e.target.checked ? 1 : 0);
+    storeDebugPrefs();
+    debugDone();
+  };
+  $("debug-invincible").onchange = (e) => {
+    if (core) core.set_invincible(e.target.checked ? 1 : 0);
+    storeDebugPrefs();
+    debugDone();
+  };
+  $("debug-freeze-enemies").onchange = (e) => {
+    if (core) core.set_freeze_enemies(e.target.checked ? 1 : 0);
+    storeDebugPrefs();
+    debugDone();
+  };
+  $("debug-teleport").onchange = (e) => {
+    debugPrefs.teleport = e.target.checked;
+    storeDebugPrefs();
+    debugDone();
+  };
+  $("debug-hitboxes").onchange = (e) => {
+    debugPrefs.hitboxes = e.target.checked;
+    storeDebugPrefs();
+    debugDone();
+  };
+  $("debug-reset").onclick = () => {
+    debugPrefs = { ...debugDefaults };
+    if (core) applyDebugPrefs();
+    storeDebugPrefs();
+    debugDone();
+  };
+  $("debug-win").onclick = () => {
+    if (core && mode === "game") core.win_level();
+    debugDone();
+  };
+  $("debug-frozen").onchange = (e) => {
+    if (core) core.set_ice(e.target.checked ? 1 : 0);
+    debugDone();
+  };
+  $("debug-bomb").onchange = (e) => {
+    if (core) core.set_bomb(e.target.checked ? 1 : 0);
+    debugDone();
+  };
+  $("debug-waiting").onchange = (e) => {
+    if (core && debugPlayModes.has(mode)) {
+      core.set_waiting(e.target.checked ? 1 : 0);
+      keys = keyboardMask();
+    }
+    debugDone();
+  };
+  $("debug-suicide").onclick = () => {
+    if (core && mode === "game") core.suicide();
+    debugDone();
+  };
+
+  // RAM save states: the engine's static data region (map, ball, enemies,
+  // particles, timers, RNG, cheats, stars...) plus the little frontend state
+  // needed to show it. Separate from the game saves. Two parts of that region
+  // are left out because they can be rebuilt: the 39-room level bank (constant
+  // per game, reloaded from the game files) and the per-frame render buffer.
+  // File layout: "FFRS", u8 version, u32le JSON length, JSON, region bytes;
+  // gzip-compressed when the browser supports CompressionStream.
+  async function streamBytes(data, Stream, format) {
+    const s = new Blob([data]).stream().pipeThrough(new Stream(format));
+    return new Uint8Array(await new Response(s).arrayBuffer());
+  }
+  function stateRegion() {
+    return { start: core.__global_base.value, end: core.__data_end.value };
+  }
+  function blankRebuildable(region, base) {
+    const lv = core.level_buffer() - base, rb = core.render_buffer() - base;
+    region.fill(0, lv, lv + 39 * 481);
+    region.fill(0, rb, rb + 1600 * 32);
+  }
+  async function encodeRamState() {
+    const { start, end } = stateRegion(),
+      mem = new Uint8Array(core.memory.buffer).slice(start, end);
+    blankRebuildable(mem, start);
+    const meta = {
+        game: activeGame,
+        mode: debugPlayModes.has(mode) ? mode : "main",
+        savedAt: new Date().toISOString(),
+        start,
+        end,
+      },
+      json = new TextEncoder().encode(JSON.stringify(meta)),
+      out = new Uint8Array(9 + json.length + mem.length);
+    out.set(new TextEncoder().encode(STATE_MAGIC), 0);
+    out[4] = STATE_VERSION;
+    new DataView(out.buffer).setUint32(5, json.length, true);
+    out.set(json, 9);
+    out.set(mem, 9 + json.length);
+    const data = typeof CompressionStream === "function"
+      ? await streamBytes(out, CompressionStream, "gzip")
+      : out;
+    return { data, meta };
+  }
+  async function decodeRamState(input) {
+    let b = new Uint8Array(input);
+    if (b[0] === 0x1f && b[1] === 0x8b) {
+      if (typeof DecompressionStream !== "function") {
+        throw new Error("this browser cannot read compressed states");
+      }
+      b = await streamBytes(b, DecompressionStream, "gzip");
+    }
+    if (b.length < 9 || new TextDecoder().decode(b.subarray(0, 4)) !== STATE_MAGIC) {
+      throw new Error("not a Frozen Fruits state file");
+    }
+    if (b[4] !== STATE_VERSION) throw new Error("unsupported state version");
+    const len = new DataView(b.buffer, b.byteOffset).getUint32(5, true),
+      meta = JSON.parse(new TextDecoder().decode(b.subarray(9, 9 + len))),
+      mem = b.subarray(9 + len),
+      { start, end } = stateRegion();
+    if (meta.start !== start || meta.end !== end || mem.length !== end - start) {
+      throw new Error("state is from an incompatible engine build");
+    }
+    return { meta, mem };
+  }
+  function applyRamState({ meta, mem }) {
+    const g = Number(meta.game) === 2 ? 2 : 1;
+    if (g !== activeGame) {
+      save();
+      useGameFrontend(g);
+    }
+    new Uint8Array(core.memory.buffer).set(mem, meta.start);
+    new Uint8Array(core.memory.buffer, core.level_buffer(), 39 * 481).set(
+      levelBanks[g],
+    );
+    core.get_events(); // drop sound/camera events captured in the snapshot
+    resetCamera = true;
+    unlockAudio();
+    if (debugPlayModes.has(meta.mode)) {
+      updateCamera(0);
+      setMode(meta.mode, meta.mode === "death" ? 1 : 0);
+    } else setMode("main");
+    tryMusic();
+    storeDebugPrefs();
+    syncDebug(true);
+  }
+  function bytesToBase64(b) {
+    let s = "";
+    for (let i = 0; i < b.length; i += 0x8000) {
+      s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+    }
+    return btoa(s);
+  }
+  function base64ToBytes(s) {
+    const bin = atob(s), b = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+    return b;
+  }
+  function stateStatus(text, error = false) {
+    $("state-status").textContent = text;
+    $("state-status").classList.toggle("error", error);
+  }
+  function formatSavedAt(iso) {
+    const d = new Date(iso);
+    return isNaN(d) ? "unknown" : d.toLocaleString(undefined, {
+      year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit",
+    });
+  }
+  const slotKey = (n) => `${debugKey}-slot${n}`;
+  // The first version had a single slot; it becomes slot 1.
+  try {
+    const legacy = localStorage.getItem(debugKey);
+    if (legacy && !localStorage.getItem(slotKey(1))) {
+      localStorage.setItem(slotKey(1), legacy);
+    }
+    if (legacy) localStorage.removeItem(debugKey);
+  } catch {}
+  function readStoredState(n = debugPrefs.slot) {
+    try {
+      const raw = localStorage.getItem(slotKey(n));
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+  const gameTag = (g) => (g === 2 ? "FF2" : "FF1");
+  function showLastSave() {
+    const sel = $("state-slot");
+    sel.textContent = "";
+    for (let n = 1; n <= STATE_SLOTS; n++) {
+      const st = readStoredState(n), o = document.createElement("option");
+      o.value = String(n);
+      o.textContent = st
+        ? `Slot ${n}: ${formatSavedAt(st.savedAt)} (${gameTag(st.game)})`
+        : `Slot ${n}: empty`;
+      sel.append(o);
+    }
+    sel.value = String(debugPrefs.slot);
+    const stored = readStoredState();
+    $("state-load").disabled = $("state-delete").disabled = !stored;
+    stateStatus(
+      stored
+        ? `Last save: ${formatSavedAt(stored.savedAt)} (${gameTag(stored.game)})`
+        : "Last save: never",
+    );
+  }
+  showLastSave();
+  $("state-slot").onchange = (e) => {
+    disarmDelete();
+    debugPrefs.slot = clamp(+e.target.value || 1, 1, STATE_SLOTS);
+    storeDebugPrefs();
+    showLastSave();
+    debugDone();
+  };
+  $("state-save").onclick = async () => {
+    if (!core) return;
+    try {
+      const { data, meta } = await encodeRamState();
+      localStorage.setItem(
+        slotKey(debugPrefs.slot),
+        JSON.stringify({ savedAt: meta.savedAt, game: meta.game, data: bytesToBase64(data) }),
+      );
+      showLastSave();
+    } catch (e) {
+      stateStatus("Save failed: " + e.message, true);
+    }
+    debugDone();
+  };
+  // Two-step delete: the first click arms the button for a few seconds and
+  // asks for confirmation in place, the second click deletes.
+  let deleteArmed = 0;
+  function disarmDelete() {
+    clearTimeout(deleteArmed);
+    deleteArmed = 0;
+    $("state-delete").textContent = "Delete";
+  }
+  $("state-delete").onclick = () => {
+    if (!readStoredState()) return;
+    if (!deleteArmed) {
+      $("state-delete").textContent = "Sure?";
+      deleteArmed = setTimeout(disarmDelete, 3000);
+      return;
+    }
+    disarmDelete();
+    try {
+      localStorage.removeItem(slotKey(debugPrefs.slot));
+    } catch {}
+    showLastSave();
+    stateStatus(`Slot ${debugPrefs.slot} deleted`);
+    debugDone();
+  };
+  $("state-load").onclick = async () => {
+    const stored = readStoredState();
+    if (!core || !stored) return;
+    try {
+      applyRamState(await decodeRamState(base64ToBytes(stored.data)));
+      showLastSave();
+    } catch (e) {
+      stateStatus("Load failed: " + e.message, true);
+    }
+    debugDone();
+  };
+  $("state-export").onclick = async () => {
+    if (!core) return;
+    try {
+      const { data, meta } = await encodeRamState(),
+        stamp = meta.savedAt.replace(/[:.]/g, "-").replace(/-\d+Z$/, ""),
+        a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([data], { type: "application/octet-stream" }));
+      a.download = `frozen-fruits${meta.game === 2 ? "-2" : ""}-${stamp}.ffstate`;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    } catch (e) {
+      stateStatus("Export failed: " + e.message, true);
+    }
+    debugDone();
+  };
+  $("state-import").onclick = () => {
+    $("state-file").value = "";
+    $("state-file").click();
+  };
+  $("state-file").onchange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !core) return;
+    try {
+      applyRamState(await decodeRamState(await file.arrayBuffer()));
+      stateStatus(`Imported ${file.name}`);
+    } catch (e2) {
+      stateStatus("Import failed: " + e2.message, true);
+    }
+    debugDone();
+  };
   // A quick tap can occur between fixed simulation ticks. Forward thrust
   // edges with zero elapsed time so the original start handshake is reliable.
   function syncStartInput() {
@@ -2836,6 +3339,15 @@
   cvs.addEventListener("pointerdown", (e) => {
     if (!core) return;
     const finger = isTouch(e);
+    if (debugPrefs.teleport && debugPlayModes.has(mode) && e.button === 0) {
+      e.preventDefault();
+      const p = canvasPoint(e);
+      core.set_position(p.x - worldMargin + cameraX, p.y - worldMarginY + cameraY);
+      dirty = true;
+      syncDebug(true);
+      cvs.focus({ preventScroll: true });
+      return;
+    }
     if (mode === "game") {
       if (isGamePointer(e)) {
         e.preventDefault();
@@ -2957,6 +3469,7 @@
     $("loading").hidden = true;
     cvs.focus();
     if (!assets.config.siteBank) $("sound-bank").hidden = false;
+    applyDebugPrefs();
     window.__frozenCore = core;
     window.__frozenUI = {
       get game() {

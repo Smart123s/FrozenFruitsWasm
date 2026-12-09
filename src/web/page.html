@@ -17,19 +17,103 @@
     <main id="shell">
         <div class="toolbar">
             <button id="fullscreen">Fullscreen</button>
-            <button id="sound-bank" title="Load your local Windows gm.dls sound bank" hidden>
-                Load Windows soundfont
-            </button>
-            <select id="game-select" aria-label="Game">
-                <option value="1">Frozen Fruits</option>
-                <option value="2">Frozen Fruits 2</option>
-            </select><select id="practice" aria-label="Room">
-                <option value="main">Main menu</option>
-                <option value="hub1">Hub 1</option>
-                <option value="hub2">Hub 2</option>
-                <option value="hub3">Hub 3</option>
-                <option value="hub4">Hub 4</option>
-            </select>
+            <div class="debug-wrap">
+                <button type="button" id="debug-toggle" class="debug-toggle" aria-controls="debug-panel"
+                    aria-expanded="false">Debug</button>
+                <div class="debug" id="debug-panel" role="dialog" aria-labelledby="debug-title" hidden>
+                    <div class="debug-head">
+                        <h2 class="debug-title" id="debug-title">Debug</h2>
+                        <button type="button" class="debug-close" id="debug-close"
+                            aria-label="Hide debug menu">&times;</button>
+                    </div>
+                    <div class="debug-grid">
+                        <label for="game-select">Game</label>
+                        <select id="game-select">
+                            <option value="1">Frozen Fruits</option>
+                            <option value="2">Frozen Fruits 2</option>
+                        </select>
+                        <label for="practice">Level</label>
+                        <select id="practice">
+                            <option value="main">Main menu</option>
+                            <option value="hub1">Hub 1</option>
+                            <option value="hub2">Hub 2</option>
+                            <option value="hub3">Hub 3</option>
+                            <option value="hub4">Hub 4</option>
+                        </select>
+                        <span class="debug-label">Ball position</span>
+                        <div class="debug-pos">
+                            <label>X <input type="number" id="debug-x" step="1" inputmode="numeric"></label>
+                            <label>Y <input type="number" id="debug-y" step="1" inputmode="numeric"></label>
+                        </div>
+                        <span class="debug-label" title="Pixels per second">Velocity</span>
+                        <div class="debug-pos">
+                            <label>X <input type="number" id="debug-vx" step="10" inputmode="numeric"></label>
+                            <label>Y <input type="number" id="debug-vy" step="10" inputmode="numeric"></label>
+                        </div>
+                        <label for="debug-colour">Ball colour</label>
+                        <select id="debug-colour">
+                            <option value="0">Yellow</option>
+                            <option value="1">Green</option>
+                            <option value="2">Cyan</option>
+                            <option value="3">Red</option>
+                            <option value="4">Pink</option>
+                            <option value="5">Blue</option>
+                        </select>
+                    </div>
+                    <div class="debug-toggles">
+                        <label class="debug-switch"><input type="checkbox" id="debug-noclip"><span>Noclip</span></label>
+                        <label class="debug-switch"><input type="checkbox" id="debug-invincible"><span>Invincibility</span></label>
+                        <label class="debug-switch"><input type="checkbox" id="debug-frozen"><span>Frozen ball</span></label>
+                        <label class="debug-switch"><input type="checkbox" id="debug-bomb"><span>Bomb ball</span></label>
+                        <label class="debug-switch"><input type="checkbox" id="debug-freeze-enemies"><span>Freeze enemies</span></label>
+                        <label class="debug-switch"><input type="checkbox" id="debug-waiting"><span>Wait for start</span></label>
+                        <label class="debug-switch"><input type="checkbox" id="debug-teleport"><span>Click to teleport</span></label>
+                        <label class="debug-switch"><input type="checkbox" id="debug-hitboxes"><span>Show hitboxes</span></label>
+                    </div>
+                    <div class="debug-buttons">
+                        <button type="button" id="debug-win" class="debug-good">Win level</button>
+                        <button type="button" id="debug-suicide" class="debug-danger">Suicide</button>
+                    </div>
+                    <section class="debug-section" aria-labelledby="debug-info-title">
+                        <h3 class="debug-sub" id="debug-info-title">Info</h3>
+                        <dl class="debug-info">
+                            <dt>Tile under ball</dt><dd id="info-tile">-</dd>
+                            <dt>Fruits left</dt><dd id="info-fruits">-</dd>
+                            <dt>Enemies</dt><dd id="info-enemies">-</dd>
+                            <dt>FPS</dt><dd id="info-fps">-</dd>
+                        </dl>
+                    </section>
+                    <section class="debug-section" aria-labelledby="debug-stars-title">
+                        <div class="debug-sub-row">
+                            <h3 class="debug-sub" id="debug-stars-title">Stars <span id="stars-count"></span></h3>
+                            <span class="debug-mini-buttons">
+                                <button type="button" id="stars-all">All</button>
+                                <button type="button" id="stars-none">None</button>
+                            </span>
+                        </div>
+                        <div class="debug-stars" id="debug-stars" role="group" aria-labelledby="debug-stars-title"></div>
+                    </section>
+                    <section class="debug-section" aria-labelledby="debug-state-title">
+                        <h3 class="debug-sub" id="debug-state-title">State (full RAM snapshot)</h3>
+                        <div class="debug-slot-row">
+                            <select id="state-slot" aria-label="Save state slot"></select>
+                            <button type="button" id="state-delete" class="debug-danger"
+                                title="Delete the state in this slot">Delete</button>
+                        </div>
+                        <div class="debug-buttons">
+                            <button type="button" id="state-save">Save state</button>
+                            <button type="button" id="state-load">Load state</button>
+                            <button type="button" id="state-export">Export state</button>
+                            <button type="button" id="state-import">Import state</button>
+                        </div>
+                        <p class="debug-status" id="state-status">Last save: never</p>
+                    </section>
+                    <button type="button" id="debug-reset" class="debug-reset">Reset debug options to defaults</button>
+                    <button id="sound-bank" title="Load your local Windows gm.dls sound bank" hidden>
+                        Load Windows soundfont
+                    </button>
+                </div>
+            </div>
             <button type="button" id="controls-toggle" class="controls-toggle" aria-controls="controls-panel"
                 aria-expanded="false">Controls</button>
         </div>
@@ -205,6 +289,7 @@
         </p>
         <p class="hint">Due to browser security policies, music can only start after your first click or key press.</p>
         <input type="file" id="save-import" accept=".dat,application/octet-stream" hidden>
+        <input type="file" id="state-file" accept=".ffstate,application/octet-stream" hidden>
         <input type="file" id="bank-import" accept=".dls,application/octet-stream" hidden>
     </main>
     <!--__SCRIPTS__-->

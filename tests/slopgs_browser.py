@@ -106,7 +106,7 @@ def main():
         page.wait_for_function(
             '__frozenUI.backend==="slopgs"&&__frozenUI.audioStats.scheduledFrames>0'
         )
-        assert page.locator("#sound-bank").is_visible()
+        assert page.locator("#sound-bank").evaluate("e=>!e.hidden")
         page.wait_for_timeout(2200)
         stats = page.evaluate("__frozenUI.audioStats")
         assert stats["peak"] > 0 and stats["underruns"] == 0, stats
@@ -208,7 +208,7 @@ def main():
             '__frozenUI.backend==="slopgs"&&__frozenUI.audioStats.scheduledFrames>0'
         )
         page.wait_for_timeout(700)
-        assert not page.locator("#sound-bank").is_visible()
+        assert page.locator("#sound-bank").evaluate("e=>e.hidden")
         if a.fixture_site:
             after = page.evaluate("requests")
             assert [x for x in after if x.endswith(".mid")] == [
