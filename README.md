@@ -8,7 +8,7 @@ external download metadata, without changing either engine.
 
 ## Play
 
-- **Standalone:** open `dist/single/index.html` in a browser. Use **Load Windows soundfont** to choose your own `gm.dls`. Both engines, the game graphics, sound effects and MIDI tracks are embedded; the bank is intentionally external.
+- **Standalone:** open `dist/standalone/index.html` in a browser. Use **Load Windows soundfont** to choose your own `gm.dls`. Both engines, the game graphics, sound effects and MIDI tracks are embedded; the bank is intentionally external.
 - **Static website:** deploy the contents of `dist/site/` to a static host. Place your authorized `gm.dls` at `assets/gm.dls` in the site, or build with `--with-soundfont`. The same-origin bank is loaded automatically on audio activation. If absent or invalid, use the local bank picker. Serve over HTTP(S), not `file://`.
 - Arrows steer; Space/Shift starts or speeds up the ball; Esc/P pauses; F toggles actual fullscreen. Touch: outer left/right strips steer, center thrust, top-center pause. The original bitmap menu provides speed, scale, music/sound switches, and save/load. Browser save format and gameplay are unchanged.
 
@@ -34,7 +34,7 @@ docs/                         origins and verification notes
     original/                 extracted graphics, levels, MIDI, sound effects
     derived/                  transparency masks
 dist/                         ignored; generated locally
-  single/index.html           standalone test page
+  standalone/index.html       standalone test page
   site/                       deployable website
 ```
 
@@ -83,12 +83,12 @@ python3 tools/build.py --with-soundfont
 The builder downloads the original installer if needed, verifies its exact
 SHA-256 and extracts resources into `.cache/assets/`. `--with-soundfont` also
 obtains/verifies the external DLS, caches it and copies it into the website.
-The single-page build never embeds the DLS. The normal build without the flag
+The standalone build never embeds the DLS. The normal build without the flag
 produces both formats without packaging a bank.
 
 ```sh
 python3 tools/build.py                         # both, without a DLS
-python3 tools/build.py --format single         # standalone only
+python3 tools/build.py --format standalone         # standalone only
 python3 tools/build.py --format split --with-soundfont
 python3 tools/build.py --offline                # after caching dependencies
 python3 tools/build.py --offline --format split --with-soundfont
@@ -127,7 +127,7 @@ or failed tests stop deployment rather than publishing an incomplete game.
 Only `dist/site/` is uploaded as the Pages artifact, including the verified
 `assets/gm.dls` for same-origin automatic music loading. The workflow does not
 build or upload the standalone HTML. To build it locally, run
-`python3 tools/build.py --format single` (without a bundled DLS). Source files,
+`python3 tools/build.py --format standalone` (without a bundled DLS). Source files,
 submodule contents, the installer and `.cache/` are not published. There is no
 `gh-pages` branch and no committed build output. Both formats retain their
 relative asset paths and the existing runtime behavior.

@@ -98,7 +98,7 @@ def main():
         page = browser.new_page()
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
-        page.set_content((ROOT / "dist/single/index.html").read_text())
+        page.set_content((ROOT / "dist/standalone/index.html").read_text())
         page.wait_for_function("window.__frozenReady===true")
         assert page.evaluate("__frozenUI.backend") == "none"
         page.keyboard.press("ArrowDown")

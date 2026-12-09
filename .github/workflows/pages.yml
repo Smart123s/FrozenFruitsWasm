@@ -77,7 +77,7 @@ jobs:
         run: |
           python tools/soundfont.py --offline --soundfont dist/site/assets/gm.dls
           test -s dist/site/index.html
-          test ! -e dist/single
+          test ! -e dist/standalone
 
       - name: Upload the split website for Pages
         uses: actions/upload-pages-artifact@v4

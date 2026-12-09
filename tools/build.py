@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a native WASM single-file test page and/or a static website."""
+"""Build a native WASM standalone test page and/or a static website."""
 
 import argparse
 import base64
@@ -237,8 +237,8 @@ def package(args, game, synth, slopgs):
     def config(data):
         return "window.FROZEN_CONFIG=" + json.dumps(data, separators=(",", ":")) + ";"
 
-    if args.format in ("both", "single"):
-        dest = ROOT / "dist/single"
+    if args.format in ("both", "standalone"):
+        dest = ROOT / "dist/standalone"
         shutil.rmtree(dest, ignore_errors=True)
         embedded = {
             n: base64.b64encode(read_asset(n, p)).decode("ascii")
@@ -320,7 +320,7 @@ def package(args, game, synth, slopgs):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
-        "--format", "--target", choices=("both", "single", "split"), default="both"
+        "--format", "--target", choices=("both", "standalone", "split"), default="both"
     )
     p.add_argument("--installer", type=Path, default=DEFAULT_INSTALLER)
     p.add_argument("--installer2", type=Path, default=DEFAULT_INSTALLER2)
@@ -350,7 +350,7 @@ def main():
     a = p.parse_args()
     a.installer = a.installer.expanduser().resolve()
     a.installer2 = a.installer2.expanduser().resolve()
-    if a.format == "single" and (a.with_soundfont or a.soundfont):
+    if a.format == "standalone" and (a.with_soundfont or a.soundfont):
         p.error(
             "The standalone HTML intentionally never embeds a DLS. Load it in the browser."
         )

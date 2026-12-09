@@ -101,12 +101,12 @@ class SourceLayout(unittest.TestCase):
         if (site / "assets/gm.dls").is_file():
             soundfont.verify_soundfont(site / "assets/gm.dls")
 
-    def test_single_layout(self):
-        single = ROOT / "dist/single/index.html"
-        if not single.is_file():
+    def test_standalone_layout(self):
+        standalone = ROOT / "dist/standalone/index.html"
+        if not standalone.is_file():
             self.skipTest("Standalone HTML not built (split-only build).")
         site = ROOT / "dist/site"
-        html = single.read_text()
+        html = standalone.read_text()
         self.assertIn(
             '<link rel="icon" type="image/png" href="data:image/png;base64,', html
         )

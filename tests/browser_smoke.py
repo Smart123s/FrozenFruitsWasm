@@ -28,7 +28,7 @@ with sync_playwright() as p:
     page.on("pageerror", lambda e: errors.append(str(e)))
     # Restricted browser runner prohibits HTTP and file navigation. Inject the
     # HTML and a Storage API test double; re-create the document with its snapshot.
-    html = (root / "dist/single/index.html").read_text(encoding="utf-8")
+    html = (root / "dist/standalone/index.html").read_text(encoding="utf-8")
 
     def load(page, storage):
         page.evaluate(

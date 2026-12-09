@@ -5,7 +5,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 root = Path(__file__).resolve().parents[1]
-html = (root / "dist/single/index.html").read_text(encoding="utf-8")
+html = (root / "dist/standalone/index.html").read_text(encoding="utf-8")
 chromium = Path("/usr/bin/chromium")
 launch_kwargs = {
     "headless": True,

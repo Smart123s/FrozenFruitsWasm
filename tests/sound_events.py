@@ -21,7 +21,7 @@ with sync_playwright() as p:
     page.evaluate(
         """()=>{let s={};Object.defineProperty(window,'localStorage',{configurable:true,value:{setItem:(k,v)=>s[k]=String(v),getItem:k=>s[k]??null,removeItem:k=>delete s[k]}})}"""
     )
-    page.set_content((root / "dist/single/index.html").read_text())
+    page.set_content((root / "dist/standalone/index.html").read_text())
     page.wait_for_function("window.__frozenReady===true", timeout=20000)
 
     def history():
