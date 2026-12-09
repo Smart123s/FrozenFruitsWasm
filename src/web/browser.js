@@ -38,6 +38,10 @@
     hitOffset = 0,
     hitOffsetY = 0;
   const heldKeys = new Set(), touchPointers = new Map();
+  // Touch phones with a vibration motor (Android browsers; iOS Safari has no
+  // Vibration API). Used for rumble only while no controller is connected.
+  const phoneVibrate = typeof navigator.vibrate === "function" &&
+    typeof matchMedia === "function" && matchMedia("(any-pointer: coarse)").matches;
   let core,
     atlas,
     bg,
@@ -63,7 +67,7 @@
     padThrustHeld = false,
     activePadIndex = -1,
     gamepadConnected = false,
-    vibrationsAvailable = false,
+    vibrationsAvailable = phoneVibrate,
     rumbleUntil = 0,
     rumblePriority = 0,
     rumbleHistory = [],
@@ -1130,7 +1134,7 @@
     row("quit game", 19, 188, 9);
   }
   function vibrationRow(x, y) {
-    // "(none)" when no controller can rumble; the bitmap font has no "/".
+    // "(none)" when neither a controller nor the phone can rumble; the bitmap font has no "/".
     const value = !vibrationsAvailable ? "(none)"
       : settings.vibrations ? "(on)" : "(off)";
     row("vibrations", x, y, 7, 0, value, x + 90 + (100 - value.length * 10) / 2);
@@ -2801,17 +2805,22 @@
     const now = performance.now();
     if (now < rumbleUntil && priority < rumblePriority) return;
     const pads = connectedGamepads();
-    if (!pads.length) return;
     const active = pads.find((gp) => gp.index === activePadIndex);
     const act = padActuator(active) ||
       pads.map(padActuator).find((a) => a) || null;
-    if (!act) return;
+    // With a controller connected, only the controller rumbles; the phone
+    // stays still even when that controller has no motor.
+    if (!act && (pads.length || !phoneVibrate)) return;
     rumbleUntil = now + duration;
     rumblePriority = priority;
     rumbleHistory.push({ kind, duration, strong, weak });
     if (rumbleHistory.length > 50) rumbleHistory.shift();
     try {
-      if (supportsDualRumble(act)) {
+      if (!act) {
+        // Phone motor: on/off only, so magnitudes are ignored. Browsers
+        // drop the call until the page has had a tap, which play needs anyway.
+        navigator.vibrate(duration);
+      } else if (supportsDualRumble(act)) {
         const p = act.playEffect("dual-rumble", {
           startDelay: 0,
           duration,
@@ -2881,7 +2890,7 @@
     if (!core) return;
     const pads = connectedGamepads();
     syncGamepadHint(pads.length > 0);
-    const available = pads.some(padActuator);
+    const available = phoneVibrate || pads.some(padActuator);
     if (available !== vibrationsAvailable) {
       vibrationsAvailable = available;
       dirty = true;
