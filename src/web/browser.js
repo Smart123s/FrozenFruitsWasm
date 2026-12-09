@@ -190,12 +190,11 @@
   settings.vibrations = savedSettings.vibrations === undefined
     ? true
     : Boolean(savedSettings.vibrations);
-  // Rumble matched to each gameplay sound, heaviest first: big thuds use
+  // Rumble matched to gameplay sounds (not enemy deaths), heaviest first: big thuds use
   // the strong (low) motor, light clicks and swishes the weak (high) one.
   const SOUND_RUMBLES = [
     { bit: 8, kind: "death", group: "death", duration: 280, strong: 0.75, weak: 0.55, priority: 2 },
     { bit: 16, kind: "complete", group: "complete", duration: 320, strong: 0.4, weak: 0.7, priority: 2 },
-    { bit: 4, kind: "enemy", group: "explosions", duration: 140, strong: 0.55, weak: 0.4, priority: 1 },
     { bit: 512, kind: "flush", group: "explosions", duration: 110, strong: 0.3, weak: 0.5, priority: 1 },
     { bit: 256, kind: "block", group: "explosions", duration: 80, strong: 0.55, weak: 0.65, priority: 1 },
     { bit: 64, kind: "teleport", group: "movement", duration: 120, strong: 0.15, weak: 0.5, priority: 1 },
