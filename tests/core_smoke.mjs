@@ -243,6 +243,31 @@ for (let r of [11, 19]) {
   }
   assert.ok(moved, "room " + r + " guardians patrol");
 }
+// Room 19 uses the sides of the fruit piles to route guardians to four gates.
+// Walking off intact steps must preserve the fruit needed to set up those turns.
+c.practice_room(19);
+start();
+tick(650);
+assert.equal(c.get_fruits(), 72, "room 19 guardians leave intact stairs alone");
+const room19 = (order[19 + 3] - 1) * 481;
+for (const [column, lastRow, gateX, gateY] of [
+  [4, 13, 2, 13],
+  [4, 16, 2, 16],
+  [18, 14, 20, 14],
+  [18, 16, 20, 16],
+]) {
+  buf.set(data);
+  // Model the player clearing the outer column to the height of this gate.
+  for (let row = 12; row <= lastRow; row++)
+    buf[room19 + row * 24 + column] = 34;
+  c.practice_room(19);
+  start();
+  const gate = gateY * 24 + gateX;
+  assert.equal(c.get_map(gate), 20);
+  tick(650);
+  assert.equal(c.get_map(gate), 34, `room 19 guardian opens gate at ${gateX},${gateY}`);
+  assert.equal(c.get_status(), 0);
+}
 // The rightmost 11 pixels of the 44-pixel original zeppelin are lethal too.
 fixture([[9, 5, 35], [8, 5, 42], [3, 3, 22]]);
 assert.equal(c.enemy_width(0), 44);

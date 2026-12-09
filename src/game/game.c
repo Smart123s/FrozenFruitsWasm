@@ -373,8 +373,8 @@ static int destructible(int t) { return between(t, 13, 27) || t == 56; }
    3/4 fall while remembering direction, 5 trapped. Hose stays on the map.
    Destruction is sideways, never through the floor. */
 static int at(float a, float b) { return get(fl(a / TW), fl(b / TH)); }
-static void smash_at(float a, float b) {
-  if (destructible(at(a, b)))
+static void guardian_smash(int tile, float a, float b) {
+  if (destructible(tile))
     smash(fl(a / TW), fl(b / TH));
 }
 static void guardian(Enemy *a, float dt) {
@@ -389,14 +389,17 @@ static void guardian(Enemy *a, float dt) {
         d += 2;
         ax += sign * TW;
       } else {
-        if (!pass(d == 1 ? r : l)) {
-          ax += sign * TW;
+        int front = d == 1 ? r : l, back = d == 1 ? l : r;
+        if (!pass(front)) {
+          /* A wall hit snaps the guardian to its patrol tile before it
+             turns. Only that turn lets it strike the block behind it. */
+          px = ax + sign * TW;
           d = 3 - d;
-          if (!pass(d == 1 ? r : l))
+          if (!pass(back))
             d = 5;
+          guardian_smash(back, px + (sign > 0 ? -32.5f : 31.5f), py);
         }
-        smash_at(px - 32.5f, py);
-        smash_at(px + 32.5f, py);
+        guardian_smash(front, px + (sign > 0 ? 31.5f : -32.5f), py);
         ax += sign * TW;
       }
     } else if (d == 3 || d == 4) {
@@ -409,8 +412,8 @@ static void guardian(Enemy *a, float dt) {
         particles(fl(px / TW), fl(py / TH), 65 + ((int)(a->t * UNIT / 3) % 7));
         events |= 4;
         px = ax = a->originx;
+        py = a->originy;
         ay = a->originy - 2 * TH;
-        py = a->originy - TH;
         a->t = 0;
         d = 3;
       }
@@ -432,11 +435,11 @@ static void guardian(Enemy *a, float dt) {
     else if (pass(r))
       d = 1;
     else {
-      smash_at(px + 32.5f, py);
+      guardian_smash(r, px + 31.5f, py);
       if (pass(l))
         d = 2;
       else
-        smash_at(px - 32.5f, py);
+        guardian_smash(l, px - 32.5f, py);
     }
   }
   a->x = px;
