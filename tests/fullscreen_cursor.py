@@ -94,6 +94,11 @@ with sync_playwright() as p:
     page.set_content(html)
     page.wait_for_function("window.__frozenReady===true", timeout=20000)
     page.evaluate(MOCK_INIT)
+    page.evaluate(
+        """() => addEventListener("pointermove", (e) => {
+          if (e.isTrusted) window.__lastScreen = { x: e.screenX, y: e.screenY };
+        }, true)"""
+    )
     page.wait_for_function("__frozenUI.gamepadConnected===true")
 
     # 1. Outside fullscreen: key and controller input must NOT hide cursor
@@ -163,6 +168,24 @@ with sync_playwright() as p:
     st = cursor_state(page)
     assert st["hidden"] and st["cls"], st
     assert st["canvasCursor"] == "none", st
+
+    # Synthetic mousemove after a viewport shift (client coords change, screen
+    # coords and movement do not) must keep the cursor hidden
+    page.evaluate(
+        """() => {
+          const last = window.__lastScreen;
+          document.getElementById("game").dispatchEvent(new PointerEvent("pointermove", {
+            bubbles: true,
+            pointerType: "mouse",
+            clientX: 520,
+            clientY: 330 - 80,
+            screenX: last.x,
+            screenY: last.y,
+          }));
+        }"""
+    )
+    st = cursor_state(page)
+    assert st["hidden"] and st["cls"], "Viewport-shift pointermove should keep cursor hidden"
 
     # Moving the mouse anywhere in stage (e.g. letterbox edge) unhides it
     page.mouse.move(5, 5)
