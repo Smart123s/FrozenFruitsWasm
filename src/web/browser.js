@@ -2129,6 +2129,9 @@
     b: false,
     x: false,
     y: false,
+    lb: false,
+    rb: false,
+    lt: false,
     rt: false,
     view: false,
     menu: false,
@@ -2137,7 +2140,16 @@
     left: false,
     right: false,
   };
-  const padRepeat = { up: 0, down: 0, left: 0, right: 0 };
+  const padRepeat = {
+    up: 0,
+    down: 0,
+    left: 0,
+    right: 0,
+    lb: 0,
+    rb: 0,
+    lt: 0,
+    rt: 0,
+  };
   function connectedGamepads() {
     if (typeof navigator.getGamepads !== "function") return [];
     try {
@@ -2258,6 +2270,9 @@
       b = false,
       x = false,
       y = false,
+      lb = false,
+      rb = false,
+      lt = false,
       rt = false,
       view = false,
       menu = false,
@@ -2276,6 +2291,9 @@
         gb = gpBtn(gp, 1),
         gx = gpBtn(gp, 2),
         gy = gpBtn(gp, 3),
+        glb = gpBtn(gp, 4),
+        grb = gpBtn(gp, 5),
+        glt = gpBtn(gp, 6, 0.25),
         grt = gpBtn(gp, 7, 0.25),
         gview = gpBtn(gp, 8),
         gmenu = gpBtn(gp, 9),
@@ -2286,8 +2304,8 @@
         gleft = gdleft || ax0 < -PAD_DEADZONE,
         gright = gdright || ax0 > PAD_DEADZONE;
       if (
-        ga || gb || gx || gy || grt || gview || gmenu || gup || gdown ||
-        gleft || gright || gsteer !== 0
+        ga || gb || gx || gy || glb || grb || glt || grt || gview || gmenu ||
+        gup || gdown || gleft || gright || gsteer !== 0
       ) {
         activePadIndex = gp.index;
       }
@@ -2295,6 +2313,9 @@
       b ||= gb;
       x ||= gx;
       y ||= gy;
+      lb ||= glb;
+      rb ||= grb;
+      lt ||= glt;
       rt ||= grt;
       view ||= gview;
       menu ||= gmenu;
@@ -2306,19 +2327,22 @@
       dright ||= gdright;
       if (Math.abs(gsteer) > Math.abs(steer)) steer = gsteer;
     }
-    padThrustHeld = a || rt;
+    padThrustHeld = a;
     const edge = (k, cur) => cur && !padPrev[k];
     const aEdge = edge("a", a),
       bEdge = edge("b", b),
       xEdge = edge("x", x),
       yEdge = edge("y", y),
+      lbEdge = edge("lb", lb),
+      rbEdge = edge("rb", rb),
+      ltEdge = edge("lt", lt),
       rtEdge = edge("rt", rt),
       viewEdge = edge("view", view),
       menuEdge = edge("menu", menu);
     if (
-      aEdge || bEdge || xEdge || yEdge || rtEdge || viewEdge || menuEdge ||
-      edge("up", up) || edge("down", down) || edge("left", left) ||
-      edge("right", right)
+      aEdge || bEdge || xEdge || yEdge || lbEdge || rbEdge || ltEdge ||
+      rtEdge || viewEdge || menuEdge || edge("up", up) || edge("down", down) ||
+      edge("left", left) || edge("right", right)
     ) {
       unlockAudio();
       hideFullscreenCursor();
@@ -2330,6 +2354,7 @@
     if (saveModalOpen) {
       setPadMask(0);
       setPadSteer(0);
+      padRepeat.lb = padRepeat.rb = padRepeat.lt = padRepeat.rt = 0;
       if (stepPadRepeat("up", up, dt)) moveSaveModalFocus(-1);
       if (stepPadRepeat("down", down, dt)) moveSaveModalFocus(1);
       if (stepPadRepeat("left", left, dt) && saveModalFocus === 0) {
@@ -2344,6 +2369,10 @@
       else if (bEdge || menuEdge) closeSaveModal(true);
     } else {
       if (xEdge || yEdge) toggleTextures(1);
+      if (stepPadRepeat("lb", lb, dt)) changeSpeed(-1);
+      if (stepPadRepeat("rb", rb, dt)) changeSpeed(1);
+      if (stepPadRepeat("lt", lt, dt)) changeScale(-1);
+      if (stepPadRepeat("rt", rt, dt)) changeScale(1);
       if (mode === "game") {
         if (menuEdge) {
           setPadMask(0);
@@ -2353,7 +2382,7 @@
           setPadMask((dleft ? 1 : 0) | (dright ? 2 : 0) | (padThrustHeld ? 4 : 0));
           setPadSteer(steer);
         }
-        for (const k in padRepeat) padRepeat[k] = 0;
+        padRepeat.up = padRepeat.down = padRepeat.left = padRepeat.right = 0;
       } else {
         setPadMask(0);
         setPadSteer(0);
@@ -2377,6 +2406,9 @@
     padPrev.b = b;
     padPrev.x = x;
     padPrev.y = y;
+    padPrev.lb = lb;
+    padPrev.rb = rb;
+    padPrev.lt = lt;
     padPrev.rt = rt;
     padPrev.view = view;
     padPrev.menu = menu;

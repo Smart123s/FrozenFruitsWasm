@@ -145,15 +145,25 @@ with sync_playwright() as p:
     set_btn(page, 0, False)
     page.wait_for_function("__frozenCore.get_waiting()===2")
 
-    # 8. RB (5) must NOT thrust or dismiss startwait
-    tap_btn(page, 5)
-    assert page.evaluate("__frozenCore.get_waiting()") == 2, "RB should not dismiss startwait"
+    # 8. RB (5) / LB (4) increase / decrease game speed; RT (7) / LT (6) increase / decrease zoom
+    spd0 = page.evaluate("__frozenUI.speed")
+    tap_btn(page, 5)  # RB -> speed +2
+    assert page.evaluate("__frozenUI.speed") == spd0 + 2, "RB should increase game speed"
+    tap_btn(page, 4)  # LB -> speed -2
+    assert page.evaluate("__frozenUI.speed") == spd0, "LB should decrease game speed"
+
+    scale0 = page.evaluate("__frozenUI.viewport.scale")
+    tap_btn(page, 7, value=0.6)  # RT -> zoom +10
+    assert page.evaluate("__frozenUI.viewport.scale") == scale0 + 10, "RT should increase zoom"
+    tap_btn(page, 6, value=0.6)  # LT -> zoom -10
+    assert page.evaluate("__frozenUI.viewport.scale") == scale0, "LT should decrease zoom"
+    assert page.evaluate("__frozenCore.get_waiting()") == 2, "Shoulders/triggers should not dismiss startwait"
     assert page.evaluate("__frozenUI.padMask") == 0
 
-    # 9. RT (7) dismisses startwait (2 -> 1 -> 0)
-    set_btn(page, 7, False, 0.5)  # analog trigger value > 0.25
+    # 9. A (0) dismisses startwait (2 -> 1 -> 0)
+    set_btn(page, 0, True)
     page.wait_for_function("__frozenCore.get_waiting()===1")
-    set_btn(page, 7, False, 0.0)
+    set_btn(page, 0, False)
     page.wait_for_function("__frozenCore.get_waiting()===0")
 
     # 10. Steer with D-pad Left and Left Stick Right
