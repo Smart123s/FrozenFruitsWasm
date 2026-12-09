@@ -1613,18 +1613,25 @@
     const n = Math.floor(Math.random() * 100);
     return n <= 42 ? "coolfrau.wav" : n <= 85 ? "coolmann.wav" : "tschirp.wav";
   }
+  // Rumble matched to each gameplay sound, heaviest first: big thuds use
+  // the strong (low) motor, light clicks and swishes the weak (high) one.
+  const SOUND_RUMBLES = [
+    { bit: 8, kind: "death", duration: 280, strong: 0.75, weak: 0.55, priority: 2 },
+    { bit: 16, kind: "complete", duration: 320, strong: 0.4, weak: 0.7, priority: 2 },
+    { bit: 4, kind: "enemy", duration: 140, strong: 0.55, weak: 0.4, priority: 1 },
+    { bit: 512, kind: "flush", duration: 110, strong: 0.3, weak: 0.5, priority: 1 },
+    { bit: 256, kind: "block", duration: 65, strong: 0.35, weak: 0.45, priority: 1 },
+    { bit: 64, kind: "teleport", duration: 120, strong: 0.15, weak: 0.5, priority: 1 },
+    { bit: 1, kind: "switch", duration: 40, strong: 0.1, weak: 0.4, priority: 0 },
+    { bit: 128, kind: "bounce", duration: 25, strong: 0.05, weak: 0.3, priority: 0 },
+  ];
   function consume() {
     let ev = core.get_events();
     if (ev & 1) playSound("colorswitch.wav", 10 ** (-15 / 20));
     if (ev & 256) playSound("explosionflyer.wav");
     if (ev & 512) playSound("flushsound.wav");
     if (ev & 4) playSound("explosionfeind.wav");
-    if (ev & 8) {
-      playSound("explosionbig.wav");
-      rumble(280, 0.75, 0.55, 2, "death");
-    } else if (ev & (256 | 512)) {
-      rumble(65, 0.35, 0.45, 1, "block");
-    }
+    if (ev & 8) playSound("explosionbig.wav");
     if (ev & 16) playSound(completionSound());
     if (ev & 64) playSound("woosh.wav");
     if (ev & 128) {
@@ -1638,6 +1645,9 @@
     if (ev & 32) {
       resetCamera = true;
     }
+    // One rumble per tick, from the heaviest sound that played in it.
+    const hit = SOUND_RUMBLES.find((r) => ev & r.bit);
+    if (hit) rumble(hit.duration, hit.strong, hit.weak, hit.priority, hit.kind);
     if (core.get_saveflag()) save();
     if (core.get_death_ready() && mode === "game") setMode("death", 1);
   }
@@ -2817,9 +2827,11 @@
     if (rumbleHistory.length > 50) rumbleHistory.shift();
     try {
       if (!act) {
-        // Phone motor: on/off only, so magnitudes are ignored. Browsers
-        // drop the call until the page has had a tap, which play needs anyway.
-        navigator.vibrate(duration);
+        // Phone motor is on/off only, so a lighter rumble buzzes for less
+        // time; too short to feel (wall bounces) is skipped. Browsers drop
+        // the call until the page has had a tap, which play needs anyway.
+        const ms = Math.round(duration * Math.sqrt(Math.max(strong, weak)));
+        if (ms >= 15) navigator.vibrate(ms);
       } else if (supportsDualRumble(act)) {
         const p = act.playEffect("dual-rumble", {
           startDelay: 0,

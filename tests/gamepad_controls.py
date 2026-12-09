@@ -231,6 +231,7 @@ with sync_playwright() as p:
           const b = new Uint8Array(c.memory.buffer, c.level_buffer(), 39 * 481);
           const o = 13 * 481;
           b.fill(34, o, o + 480);
+          b[o + 10] = 21;  // second fruit: the break must not also complete the room
           b[o + 250] = 35;
           b[o + 274] = 21;
           c.practice_room(1);
