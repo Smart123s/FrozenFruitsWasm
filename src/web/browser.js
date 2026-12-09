@@ -50,6 +50,7 @@
     texScale = 1,
     levelBanks = {},
     mode = "main",
+    submenuParent = "main",
     selection = 0,
     keys = 0,
     touch = 0,
@@ -79,6 +80,7 @@
       music: 100,
       sound: 100,
       textures: "original",
+      vibrations: true,
     };
   let bgCols = 0,
     bgRows = 0,
@@ -175,6 +177,9 @@
   settings.textures = textureModes.includes(settings.textures)
     ? settings.textures
     : "original";
+  settings.vibrations = savedSettings.vibrations === undefined
+    ? true
+    : Boolean(savedSettings.vibrations);
   delete settings.stretch;
   function persistProgress() {
     progressByGame[activeGame] = progress;
@@ -228,8 +233,7 @@
       progress = next;
       new Uint8Array(core.memory.buffer, core.save_buffer(), 35).set(progress);
       persistProgress();
-      selection = 0;
-      render();
+      setMode("main", 0);
     } catch (e) {
       console.warn("Load failed:", e.message);
     }
@@ -604,12 +608,20 @@
     glyph("-", x, y);
     glr.rect(Math.round(x) + 4, Math.round(y) + 3, 2, 6, "#ef7300");
   }
-  function row(str, x, y, index, style = 0, value = "", valueX = 0) {
-    const adjust = range(index, 3, 6),
-      selected = selection === index,
+  function row(
+    str,
+    x,
+    y,
+    index,
+    style = 0,
+    value = "",
+    valueX = 0,
+    width = 210,
+    adjust = false,
+  ) {
+    const selected = selection === index,
       st = selected ? 1 : style;
     // A single strip fills the entire row, including the gap before its value.
-    const width = 210;
     if (st) striped(x - 10, y, width, 14, st);
     label(str, x, y);
     const r = {
@@ -620,13 +632,15 @@
       h: 19,
     };
     if (adjust) {
-      const minus = x + 99, plus = x + 181;
+      const right = x - 10 + width,
+        minus = right - 101,
+        plus = right - 19;
       glyph("-", minus, y);
-      label(value, x + 114 + (60 - value.length * 10) / 2, y);
+      label(value, minus + 15 + (60 - value.length * 10) / 2, y);
       plusGlyph(plus, y);
       r.minusX = minus + hitOffset;
       r.plusX = plus + hitOffset;
-      r.split = x + 112 + hitOffset;
+      r.split = minus + 13 + hitOffset;
     } else if (value) label(value, valueX, y);
     hitRows.push(r);
   }
@@ -769,24 +783,61 @@
     glr.clearClip();
     return h;
   }
+  function isTitleMode(m = mode) {
+    return ["main", "saves", "instructions", "quit"].includes(m) ||
+      (m === "sound" && submenuParent === "main");
+  }
   function mainMenu() {
     panel(0, 0, 7, 7);
     row("start game", 19, 8, 0, 0, "(" + tally(progress) + ")", 136);
-    row("save game", 19, 28, 1);
-    row("load game", 19, 48, 2);
-    row("gamespeed", 19, 68, 3, 0, "(" + settings.speed + ")", 124);
-    row("scale", 19, 88, 4, 0, "(" + settings.scale + "%)", 124);
-    row("music", 19, 108, 5, 0, "(" + settings.music + "%)", 124);
-    row("sound", 19, 128, 6, 0, "(" + settings.sound + "%)", 124);
+    row(
+      activeGame === 2 ? "switch to fruits 1" : "switch to fruits 2",
+      19,
+      28,
+      1,
+    );
+    row("manage saves", 19, 48, 2);
+    row("gamespeed", 19, 68, 3, 0, "(" + settings.speed + ")", 0, 210, true);
+    row("scale", 19, 88, 4, 0, "(" + settings.scale + "%)", 0, 210, true);
+    row("sound options", 19, 108, 5);
     const tv = "(" + settings.textures + ")";
-    row("textures", 19, 148, 7, 0, tv, 109 + (100 - tv.length * 10) / 2);
+    row("textures", 19, 128, 6, 0, tv, 109 + (100 - tv.length * 10) / 2);
+    const vv = settings.vibrations ? "(on)" : "(off)";
+    row("vibrations", 19, 148, 7, 0, vv, 109 + (100 - vv.length * 10) / 2);
     row("instructions", 19, 168, 8);
     row("quit game", 19, 188, 9);
+  }
+  function savesMenu() {
+    panel(0, 0, 7, 7);
+    label("manage saves", 19, 14);
+    label("------------", 19, 30);
+    row("import save", 19, 58, 0);
+    row("export save", 19, 78, 1);
+    row("back", 19, 118, 2);
+  }
+  function soundMenuMain() {
+    panel(0, 0, 7, 7);
+    label("sound options", 19, 14);
+    label("-------------", 19, 30);
+    row("music", 19, 58, 0, 0, "(" + settings.music + "%)", 0, 210, true);
+    row("sound", 19, 78, 1, 0, "(" + settings.sound + "%)", 0, 210, true);
+    row("back", 19, 118, 2);
+  }
+  function soundMenuPause() {
+    const x = Math.round((logicalW - 231) / 2),
+      y = Math.round((logicalH - 150) / 2),
+      xx = x + 20;
+    panel(x, y, 7, 5);
+    label("sound options", xx, y + 14);
+    label("-------------", xx, y + 30);
+    row("music", xx, y + 54, 0, 0, "(" + settings.music + "%)", 0, 210, true);
+    row("sound", xx, y + 74, 1, 0, "(" + settings.sound + "%)", 0, 210, true);
+    row("back", xx, y + 110, 2);
   }
   // Scale every element, but reflow the composition rather than cropping a
   // scaled 640x480 screenshot. Fit only when the available area is too small.
   // The native 640x480 arrangement is unchanged at 100 percent.
-  function responsiveMainMenu(footer) {
+  function responsiveMainMenu(footer, drawPanel = mainMenu) {
     const header = Math.min(110, Math.floor(logicalH * .23)),
       bottom = logicalH - footer - 24;
     const fit = Math.min(
@@ -805,7 +856,7 @@
       ),
       y = Math.round(clamp(logicalH * 225 / 480 - ph / 2, header, bottom - ph));
     hitOffset = hitOffsetY = 0;
-    drawPanelUI(231, 210, x, y, pw, ph, mainMenu);
+    drawPanelUI(231, 210, x, y, pw, ph, drawPanel);
     mapHitRows(x, y, pw / 231, ph / 210);
     const cx0 = x + pw + gap, cy0 = y + Math.round((ph - ch) / 2);
     const offset = 150 - ((30 + titleAge * (1000 / 15) * .5) % 450);
@@ -1002,7 +1053,9 @@
       3,
       0,
       "(" + settings.speed + ")",
-      xx + 105,
+      0,
+      210,
+      true,
     );
     row(
       "scale",
@@ -1011,35 +1064,30 @@
       4,
       0,
       "(" + settings.scale + "%)",
-      xx + 105,
-    );
-    row(
-      "music",
-      xx,
-      yy + 20 * j++,
-      5,
       0,
-      "(" + settings.music + "%)",
-      xx + 105,
+      210,
+      true,
     );
-    row(
-      "sound",
-      xx,
-      yy + 20 * j++,
-      6,
-      0,
-      "(" + settings.sound + "%)",
-      xx + 105,
-    );
+    row("sound options", xx, yy + 20 * j++, 5);
     const tv = "(" + settings.textures + ")";
     row(
       "textures",
       xx,
       yy + 20 * j++,
-      7,
+      6,
       0,
       tv,
       xx + 90 + (100 - tv.length * 10) / 2,
+    );
+    const vv = settings.vibrations ? "(on)" : "(off)";
+    row(
+      "vibrations",
+      xx,
+      yy + 20 * j++,
+      7,
+      0,
+      vv,
+      xx + 90 + (100 - vv.length * 10) / 2,
     );
     row("back to main menu", xx, yy + 20 * j++, 8);
   }
@@ -1096,7 +1144,7 @@
   function syncPractice() {
     if (!core) return;
     const r = core.get_room();
-    const v = ["game", "pause", "death"].includes(mode)
+    const v = !isTitleMode(mode)
       ? (r > 4 ? String(r - 4) : "hub" + r)
       : "main";
     if ($("practice").value !== v) $("practice").value = v;
@@ -1116,7 +1164,7 @@
     if (!glr.beginFrame(bw, bh, logicalW, logicalH, settings.textures === "original")) {
       return;
     }
-    if (["main", "instructions", "quit"].includes(mode)) {
+    if (isTitleMode(mode)) {
       const footer = mainBackground();
       if (mode === "instructions") {
         const f = Math.min(1, logicalW / 640, (logicalH - footer) / 420);
@@ -1133,7 +1181,11 @@
         );
         hitRows = [{ index: 0, x: 0, y: 0, w: logicalW, h: logicalH }];
       } else if (mode === "main") {
-        responsiveMainMenu(footer);
+        responsiveMainMenu(footer, mainMenu);
+      } else if (mode === "saves") {
+        responsiveMainMenu(footer, savesMenu);
+      } else if (mode === "sound") {
+        responsiveMainMenu(footer, soundMenuMain);
       } else {
         const f = Math.min(
             1,
@@ -1159,6 +1211,17 @@
       if (mode === "pause" || mode === "death") {
         hitOffset = hitOffsetY = 0;
         drawPanelUI(logicalW, logicalH, 0, 0, logicalW, logicalH, pauseMenu);
+      } else if (mode === "sound") {
+        hitOffset = hitOffsetY = 0;
+        drawPanelUI(
+          logicalW,
+          logicalH,
+          0,
+          0,
+          logicalW,
+          logicalH,
+          soundMenuPause,
+        );
       }
     }
     glr.endFrame();
@@ -1228,9 +1291,9 @@
     } else {
       accum = 0;
       renderAlpha = 1;
-      if (["main", "instructions", "quit"].includes(mode)) {
+      if (isTitleMode(mode)) {
         if (updateMenuBg(dt)) dirty = true;
-        if (mode === "main") {
+        if (mode === "main" || mode === "saves" || mode === "sound") {
           updateLogo(dt);
           dirty = true;
         }
@@ -1248,10 +1311,7 @@
     touch = 0;
   }
   function setMode(m, s = 0) {
-    if (
-      !["main", "instructions", "quit"].includes(mode) &&
-      ["main", "instructions", "quit"].includes(m)
-    ) resetMenuBg();
+    if (!isTitleMode(mode) && isTitleMode(m)) resetMenuBg();
     mode = m;
     selection = s;
     keys = m === "game" && heldThrust.size ? 4 : 0;
@@ -1448,21 +1508,34 @@
     updateSettings();
     render();
   }
+  function toggleVibrations() {
+    settings.vibrations = !settings.vibrations;
+    playSound("bleep10.wav");
+    updateSettings();
+    render();
+  }
   // Original menu sound handlers 40644b/406512, 406ff3/407014: BLEEP10 action, BLEEP1 navigation.
   function activate(i = selection) {
     unlockAudio();
-    if (!(range(i, 3, 7) && ["main", "pause", "death"].includes(mode))) {
+    const selfBleep = (["main", "pause", "death"].includes(mode) &&
+      (i === 3 || i === 4 || i === 6 || i === 7)) ||
+      (mode === "sound" && (i === 0 || i === 1));
+    if (!selfBleep) {
       playSound("bleep10.wav");
     }
     if (mode === "main") {
       if (i === 0) begin();
-      else if (i === 1) exportSave();
-      else if (i === 2) $("save-import").click();
+      else if (i === 1) {
+        switchGame(activeGame === 2 ? 1 : 2);
+        tryMusic();
+      } else if (i === 2) setMode("saves", 0);
       else if (i === 3) changeSpeed(1);
       else if (i === 4) changeScale(1);
-      else if (i === 5) changeMusic(1);
-      else if (i === 6) changeSound(1);
-      else if (i === 7) toggleTextures();
+      else if (i === 5) {
+        submenuParent = "main";
+        setMode("sound", 0);
+      } else if (i === 6) toggleTextures();
+      else if (i === 7) toggleVibrations();
       else if (i === 8) setMode("instructions");
       else if (i === 9) {
         setMode("quit");
@@ -1478,6 +1551,18 @@
         syncIOSAudio();
         window.close();
       }
+      return;
+    }
+    if (mode === "saves") {
+      if (i === 0) $("save-import").click();
+      else if (i === 1) exportSave();
+      else if (i === 2) setMode("main", 2);
+      return;
+    }
+    if (mode === "sound") {
+      if (i === 0) changeMusic(1);
+      else if (i === 1) changeSound(1);
+      else if (i === 2) setMode(submenuParent, 5);
       return;
     }
     if (mode === "instructions" || mode === "quit") {
@@ -1496,9 +1581,11 @@
         launch();
       } else if (i === 3) changeSpeed(1);
       else if (i === 4) changeScale(1);
-      else if (i === 5) changeMusic(1);
-      else if (i === 6) changeSound(1);
-      else if (i === 7) toggleTextures();
+      else if (i === 5) {
+        submenuParent = mode;
+        setMode("sound", 0);
+      } else if (i === 6) toggleTextures();
+      else if (i === 7) toggleVibrations();
       else if (i === 8) {
         save();
         setMode("main");
@@ -1507,7 +1594,13 @@
   }
   function moveSelection(d) {
     const low = mode === "death" ? 1 : 0,
-      hi = mode === "main" ? 9 : mode === "pause" || mode === "death" ? 8 : 0;
+      hi = mode === "main"
+        ? 9
+        : mode === "pause" || mode === "death"
+        ? 8
+        : mode === "saves" || mode === "sound"
+        ? 2
+        : 0;
     selection = low + (selection - low + d + hi - low + 1) % (hi - low + 1);
     playSound("bleep1.wav");
     dirty = true;
@@ -1654,7 +1747,7 @@
       tryMusic();
     } else if (/^hub([1-4])$/.test(v)) {
       const h = +RegExp.$1;
-      if (["main", "instructions", "quit"].includes(mode)) {
+      if (isTitleMode(mode)) {
         new Uint8Array(core.memory.buffer, core.save_buffer(), 35).set(
           progress,
         );
@@ -1724,7 +1817,7 @@
     return gp?.vibrationActuator || gp?.hapticActuators?.[0] || null;
   }
   function rumble(duration, strong, weak, priority = 1, kind = "block") {
-    if (!isFocused()) return;
+    if (!settings.vibrations || !isFocused()) return;
     const now = performance.now();
     if (now < rumbleUntil && priority < rumblePriority) return;
     const pads = connectedGamepads();
@@ -1765,12 +1858,15 @@
     if (hint) hint.hidden = !connected;
   }
   function adjustMenuSetting(d) {
-    if (!["main", "pause", "death"].includes(mode)) return;
-    if (selection === 3) changeSpeed(d);
-    else if (selection === 4) changeScale(d);
-    else if (selection === 5) changeMusic(d);
-    else if (selection === 6) changeSound(d);
-    else if (selection === 7) toggleTextures(d);
+    if (["main", "pause", "death"].includes(mode)) {
+      if (selection === 3) changeSpeed(d);
+      else if (selection === 4) changeScale(d);
+      else if (selection === 6) toggleTextures(d);
+      else if (selection === 7) toggleVibrations();
+    } else if (mode === "sound") {
+      if (selection === 0) changeMusic(d);
+      else if (selection === 1) changeSound(d);
+    }
   }
   function stepPadRepeat(name, active, dt) {
     if (!active) {
@@ -1879,6 +1975,8 @@
       if (aEdge) activate();
       else if (bEdge || menuEdge) {
         if (mode === "pause") setMode("game");
+        else if (mode === "saves") setMode("main", 2);
+        else if (mode === "sound") setMode(submenuParent, 5);
         else if (mode === "instructions" || mode === "quit") {
           setMode("main");
           tryMusic();
@@ -2039,14 +2137,7 @@
       moveSelection(1);
     } else if (code === "ArrowLeft" || code === "ArrowRight") {
       e.preventDefault();
-      if (["main", "pause", "death"].includes(mode)) {
-        let d = code === "ArrowRight" ? 1 : -1;
-        if (selection === 3) changeSpeed(d);
-        else if (selection === 4) changeScale(d);
-        else if (selection === 5) changeMusic(d);
-        else if (selection === 6) changeSound(d);
-        else if (selection === 7) toggleTextures(d);
-      }
+      adjustMenuSetting(code === "ArrowRight" ? 1 : -1);
     } else if ((code === "Space" || code === "Enter") && !e.repeat) {
       if (e.target instanceof HTMLButtonElement) return;
       e.preventDefault();
@@ -2059,6 +2150,12 @@
       if (mode === "pause") {
         e.preventDefault();
         setMode("game");
+      } else if (isBackCode(code) && mode === "saves") {
+        e.preventDefault();
+        setMode("main", 2);
+      } else if (isBackCode(code) && mode === "sound") {
+        e.preventDefault();
+        setMode(submenuParent, 5);
       } else if (
         isBackCode(code) && (mode === "instructions" || mode === "quit")
       ) {
@@ -2172,10 +2269,7 @@
       const d = touchInput
         ? (p.x < h.split ? -1 : 1)
         : (p.x >= h.minusX - 3 && p.x < h.split ? -1 : 1);
-      if (h.index === 3) changeSpeed(d);
-      else if (h.index === 4) changeScale(d);
-      else if (h.index === 5) changeMusic(d);
-      else if (h.index === 6) changeSound(d);
+      adjustMenuSetting(d);
     } else activate(h.index);
   }
   cvs.addEventListener("pointermove", (e) => {
@@ -2338,6 +2432,9 @@
       },
       get textures() {
         return settings.textures;
+      },
+      get vibrations() {
+        return settings.vibrations;
       },
       get texScale() {
         return texScale;

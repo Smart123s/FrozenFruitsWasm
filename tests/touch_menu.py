@@ -8,17 +8,20 @@ from playwright.sync_api import sync_playwright
 import json
 
 root = Path(__file__).resolve().parents[1]
-html = (root / "dist/single/index.html").read_text()
+html = (root / "dist/single/index.html").read_text(encoding="utf-8")
+chromium = Path("/usr/bin/chromium")
+launch_kwargs = {
+    "headless": True,
+    "args": [
+        "--no-sandbox",
+        "--disable-dev-shm-usage",
+        "--autoplay-policy=no-user-gesture-required",
+    ],
+}
+if chromium.is_file():
+    launch_kwargs["executable_path"] = str(chromium)
 with sync_playwright() as p:
-    browser = p.chromium.launch(
-        executable_path="/usr/bin/chromium",
-        headless=True,
-        args=[
-            "--no-sandbox",
-            "--disable-dev-shm-usage",
-            "--autoplay-policy=no-user-gesture-required",
-        ],
-    )
+    browser = p.chromium.launch(**launch_kwargs)
     page = browser.new_page(
         viewport={"width": 1000, "height": 720},
         has_touch=True,

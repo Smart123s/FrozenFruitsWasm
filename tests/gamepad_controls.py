@@ -239,6 +239,60 @@ with sync_playwright() as p:
     assert death_rumbles[0]["type"] == "dual-rumble"
     assert death_rumbles[0]["strongMagnitude"] > block_rumbles[0]["strongMagnitude"]
 
+    # 13b. Sound options submenu and Vibrations toggle (on by default, disables rumble when off)
+    assert page.evaluate("__frozenUI.vibrations") is True, "Vibrations should be on by default"
+    page.evaluate("__frozenCore.practice_room(1)")
+    page.wait_for_function("__frozenCore.get_waiting()===2")
+    tap_btn(page, 9)  # Pause
+    assert page.evaluate("__frozenUI.mode") == "pause"
+    for _ in range(5):
+        tap_btn(page, 13)  # -> 5 (sound options)
+    assert page.evaluate("__frozenUI.selection") == 5
+    tap_btn(page, 0)  # A -> open sound submenu
+    assert page.evaluate("__frozenUI.mode") == "sound"
+    assert page.evaluate("__frozenUI.selection") == 0
+    music0 = page.evaluate("__frozenUI.music")
+    tap_btn(page, 14)  # D-pad Left -> decrease music
+    assert page.evaluate("__frozenUI.music") == music0 - 10
+    tap_btn(page, 15)  # D-pad Right -> restore music
+    assert page.evaluate("__frozenUI.music") == music0
+    tap_btn(page, 13)  # -> 1 (sound)
+    sound0 = page.evaluate("__frozenUI.sound")
+    tap_btn(page, 14)  # D-pad Left -> decrease sound
+    assert page.evaluate("__frozenUI.sound") == sound0 - 10
+    tap_btn(page, 15)  # D-pad Right -> restore sound
+    assert page.evaluate("__frozenUI.sound") == sound0
+    tap_btn(page, 1)  # B -> back to pause
+    assert page.evaluate("__frozenUI.mode") == "pause"
+    assert page.evaluate("__frozenUI.selection") == 5
+    tap_btn(page, 13)  # -> 6 (textures)
+    tap_btn(page, 13)  # -> 7 (vibrations)
+    assert page.evaluate("__frozenUI.selection") == 7
+    tap_btn(page, 0)  # A -> toggle vibrations off
+    assert page.evaluate("__frozenUI.vibrations") is False
+    tap_btn(page, 1)  # B -> resume game
+    assert page.evaluate("__frozenUI.mode") == "game"
+
+    # With vibrations off, breaking a block must NOT trigger dual-rumble
+    page.evaluate(
+        """() => {
+          window.__mockRumbles.length = 0;
+          __frozenUI.rumbleHistory.length = 0;
+          const c = __frozenCore;
+          const b = new Uint8Array(c.memory.buffer, c.level_buffer(), 39 * 481);
+          const o = 13 * 481;
+          b.fill(34, o, o + 480);
+          b[o + 250] = 35;
+          b[o + 274] = 21;
+          c.practice_room(1);
+        }"""
+    )
+    page.wait_for_function("__frozenCore.get_waiting()===2")
+    tap_btn(page, 0)  # launch ball
+    page.wait_for_timeout(350)
+    assert page.evaluate("window.__mockRumbles.length") == 0, "Rumble should be suppressed when vibrations are off"
+    assert page.evaluate("__frozenUI.rumbleHistory.length") == 0
+
     assert not errors, errors
     ctx.close()
     browser.close()

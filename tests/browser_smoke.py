@@ -8,16 +8,19 @@ import tempfile, struct, math
 
 root = Path(__file__).resolve().parents[1]
 screenshots = Path(tempfile.mkdtemp(prefix="frozen-fruits-browser-"))
+chromium = Path("/usr/bin/chromium")
+launch_kwargs = {
+    "headless": True,
+    "args": [
+        "--no-sandbox",
+        "--disable-dev-shm-usage",
+        "--autoplay-policy=no-user-gesture-required",
+    ],
+}
+if chromium.is_file():
+    launch_kwargs["executable_path"] = str(chromium)
 with sync_playwright() as p:
-    browser = p.chromium.launch(
-        executable_path="/usr/bin/chromium",
-        headless=True,
-        args=[
-            "--no-sandbox",
-            "--disable-dev-shm-usage",
-            "--autoplay-policy=no-user-gesture-required",
-        ],
-    )
+    browser = p.chromium.launch(**launch_kwargs)
     page = browser.new_page(
         viewport={"width": 1280, "height": 720}, accept_downloads=True
     )
@@ -25,7 +28,7 @@ with sync_playwright() as p:
     page.on("pageerror", lambda e: errors.append(str(e)))
     # Restricted browser runner prohibits HTTP and file navigation. Inject the
     # HTML and a Storage API test double; re-create the document with its snapshot.
-    html = (root / "dist/single/index.html").read_text()
+    html = (root / "dist/single/index.html").read_text(encoding="utf-8")
 
     def load(page, storage):
         page.evaluate(
@@ -53,7 +56,7 @@ with sync_playwright() as p:
         data = page.evaluate(
             """()=>{let c=document.querySelector('#game'),w=c.width,h=c.height,rows=__frozenUI.hitRows,v=__frozenUI.viewport,footer=Math.round(Math.min(60,Math.floor(v.logicalH*.17))*h/v.logicalH),edge=[];for(let x of [0,w-1]){let a=__frozenUI.readPixels(x,h-footer,1,footer);edge.push([...a].some((v,i)=>i%4!==3&&v!==0));}return {w:v.logicalW,h:v.logicalH,rows,edge,footer:footer*v.logicalH/h,bg:Array.from(__frozenUI.readPixels(0,0,1,h-footer))};}"""
         )
-        assert len(data["rows"]) == 9 and all(
+        assert len(data["rows"]) == 10 and all(
             r["x"] >= 0
             and r["y"] >= 0
             and r["x"] + r["w"] <= data["w"] + 1
@@ -253,7 +256,23 @@ with sync_playwright() as p:
     assert page.evaluate("__frozenUI.progress.reduce((a,b)=>a+b,0)") == 1
     assert page.evaluate("__frozenUI.selection") == 0
     assert page.evaluate("__frozenUI.viewport.scale") == 110
-    # Manual save export, exact format. Then import a second fixture and reload from the slot.
+    # Switch to Frozen Fruits 2 and back via the menu button below Start Game.
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate("__frozenUI.selection") == 1
+    page.keyboard.press("Enter")
+    assert page.evaluate("__frozenUI.game") == 2
+    assert page.evaluate("__frozenUI.selection") == 0
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    assert page.evaluate("__frozenUI.game") == 1
+    assert page.evaluate("__frozenUI.selection") == 0
+    # Manual save export via Manage Saves submenu, exact format. Then import a second fixture and reload from the slot.
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate("__frozenUI.selection") == 2
+    page.keyboard.press("Enter")
+    assert page.evaluate("__frozenUI.mode") == "saves"
+    assert page.evaluate("__frozenUI.selection") == 0
     page.keyboard.press("ArrowDown")
     assert page.evaluate("__frozenUI.selection") == 1
     page.evaluate(
@@ -263,6 +282,11 @@ with sync_playwright() as p:
     page.wait_for_function("window.testExport?.length===175")
     save = bytes(page.evaluate("window.testExport"))
     assert page.evaluate("window.testFilename") == "savegame.dat" and save.count(0) == 1
+    page.keyboard.press("Escape")
+    assert page.evaluate("__frozenUI.mode") == "main"
+    assert page.evaluate("__frozenUI.selection") == 2
+    page.keyboard.press("Enter")
+    assert page.evaluate("__frozenUI.mode") == "saves"
     fixture = bytearray(b"\x01" * 175)
     fixture[0] = 0
     fixture[34] = 0
@@ -276,6 +300,7 @@ with sync_playwright() as p:
         }
     )
     page.wait_for_function("__frozenUI.progress.reduce((a,b)=>a+b,0)===2")
+    assert page.evaluate("__frozenUI.mode") == "main"
     assert page.evaluate("__frozenUI.progress[34]") == 1
     page.keyboard.press("Enter")
     page.wait_for_function('__frozenUI.mode==="game"')
