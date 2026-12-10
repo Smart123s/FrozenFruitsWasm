@@ -747,6 +747,16 @@ kbd.wide {
 .debug[hidden] {
   display: none;
 }
+/* On narrow screens the button sits off-centre, so a panel centred on it
+   runs off the left edge. Anchor it to the full-width toolbar instead. */
+@media (max-width: 560px) {
+  .toolbar {
+    position: relative;
+  }
+  .debug-wrap {
+    position: static;
+  }
+}
 .debug-head {
   display: flex;
   align-items: center;
