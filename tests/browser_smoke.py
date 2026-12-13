@@ -161,10 +161,18 @@ with sync_playwright() as p:
     page.screenshot(path=str(screenshots / "hub-wide-v8.png"))
     # Fullscreen zoom removes horizontal margins at 110% on 16:9. Menu
     # selection and game physics remain independent of scale changes.
+    # Hub rooms (pipes) omit the Leave Level row (index 2).
     page.keyboard.press("Enter")
     assert page.evaluate("__frozenUI.mode") == "pause"
-    for _ in range(4):
-        page.keyboard.press("ArrowDown")
+    assert page.evaluate("__frozenUI.hitRows.every(r=>r.index!==2)")
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate("__frozenUI.selection") == 1
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate("__frozenUI.selection") == 3
+    page.keyboard.press("ArrowUp")
+    assert page.evaluate("__frozenUI.selection") == 1
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
     assert page.evaluate("__frozenUI.selection") == 4
     pos = page.evaluate("[__frozenCore.get_x(),__frozenCore.get_y()]")
     page.keyboard.press("ArrowRight")
@@ -186,15 +194,16 @@ with sync_playwright() as p:
     # setting. At 50% the complete map is visible with undistorted margins.
     page.keyboard.press("Enter")
     assert page.evaluate("__frozenUI.mode") == "pause"
-    for _ in range(4):
+    for _ in range(3):
         page.keyboard.press("ArrowDown")
+    assert page.evaluate("__frozenUI.selection") == 4
     # At every tested zoom the pause panel is centered in canvas coordinates.
     for _ in range(9):
         page.keyboard.press("ArrowRight")
         vp = page.evaluate("__frozenUI.viewport")
         r = page.evaluate("__frozenUI.hitRows.find(r=>r.index===0)")
         assert abs(r["x"] - 10 - (vp["logicalW"] - 231) / 2) <= 0.5, (vp, r)
-        assert abs(r["y"] - 16 - (vp["logicalH"] - 210) / 2) <= 0.5, (vp, r)
+        assert abs(r["y"] - 16 - (vp["logicalH"] - 180) / 2) <= 0.5, (vp, r)
     assert page.evaluate("__frozenUI.viewport.scale") == 200
     page.screenshot(path=str(screenshots / "zoom-max-v8.png"))
     for _ in range(15):
@@ -412,6 +421,7 @@ with sync_playwright() as p:
     page.wait_for_timeout(100)
     page.keyboard.press("p")
     assert page.evaluate("__frozenUI.mode") == "pause"
+    assert page.evaluate("__frozenUI.hitRows.some(r=>r.index===2)")
     for _ in range(4):
         page.keyboard.press("ArrowDown")
     assert page.evaluate("__frozenUI.selection") == 4, page.evaluate(

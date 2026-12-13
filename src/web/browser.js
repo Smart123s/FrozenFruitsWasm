@@ -1478,16 +1478,20 @@
     for (const [px, py] of probes) glr.rect(px - 1, py - 1, 3, 3, "#ff4d4d");
     glr.rect(bx - 1, by - 1, 3, 3, "#ffffff");
   }
+  function canLeaveLevel() {
+    return !!core && core.get_room() > 4;
+  }
   function pauseMenu() {
     let dead = mode === "death",
-      rows = dead ? 6 : 7,
+      canLeave = canLeaveLevel(),
+      rows = dead || !canLeave ? 6 : 7,
       x = Math.round((logicalW - 231) / 2),
       y = Math.round((logicalH - rows * 30) / 2);
     panel(x, y, 7, rows);
     let j = 0, xx = x + 20, yy = y + 16;
     if (!dead) row("continue game", xx, yy + 20 * j++, 0);
     row("restart level", xx, yy + 20 * j++, 1);
-    row("leave level", xx, yy + 20 * j++, 2);
+    if (canLeave) row("leave level", xx, yy + 20 * j++, 2);
     row(
       "gamespeed",
       xx,
@@ -2161,7 +2165,7 @@
       } else if (i === 1) {
         core.restart();
         launch();
-      } else if (i === 2) {
+      } else if (i === 2 && canLeaveLevel()) {
         if (core.get_custom()) {
           returnToEditor();
           return;
@@ -2193,6 +2197,9 @@
         ? VIBRATION_RESET_ROW + 1
         : 0;
     selection = low + (selection - low + d + hi - low + 1) % (hi - low + 1);
+    if ((mode === "pause" || mode === "death") && selection === 2 && !canLeaveLevel()) {
+      selection = d < 0 ? 1 : 3;
+    }
     playSound("bleep1.wav");
     dirty = true;
   }
