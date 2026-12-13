@@ -50,6 +50,8 @@ window.FrozenEditor = (() => {
   const isBallStart = (t) => t >= 35 && t <= 40;
   const isPortalExit = (t) => t >= 51 && t <= 55;
   const isUniqueTile = (t) => isBallStart(t) || isPortalExit(t);
+  const isWideTile = (t) => t === 42 || t === 44;
+  const tileWidth = (t) => (isWideTile(t) ? 44 : TW);
 
   const GROUPS = [
     ["Basics", [EMPTY, WALL, 0, 1, 9, 12, 8, 10, 11, 2, 3, 4, 5, 6, 13]],
@@ -273,9 +275,9 @@ window.FrozenEditor = (() => {
         for (const i of cells) g.strokeRect((i % W) * TW + 1, ((i / W) | 0) * TH + 1, TW - 2, TH - 2);
       }
     }
-    function thumbnail(data, game) {
+    function thumbnail(data, game, scale = 1) {
       const c = document.createElement("canvas");
-      const ctx = sizeCanvas(c, W * TW, H * TH, 1);
+      const ctx = sizeCanvas(c, W * TW, H * TH, scale);
       const saved = doc;
       doc = { ...doc, data, game };
       drawRoom(ctx, data, false);
@@ -287,7 +289,7 @@ window.FrozenEditor = (() => {
     function swatch(t) {
       const b = document.createElement("button");
       b.type = "button";
-      b.className = "ed-tile";
+      b.className = isWideTile(t) ? "ed-tile ed-tile-wide" : "ed-tile";
       b.dataset.tile = t;
       b.title = `${tileName(t)} (#${t})`;
       b.setAttribute("aria-label", b.title);
@@ -335,14 +337,23 @@ window.FrozenEditor = (() => {
       paintSwatches(pal);
       markSelected();
     }
-    function paintSwatches(scope) {
-      const k = smallScale(), im = images(k);
-      for (const c of scope.querySelectorAll(".ed-tile canvas")) {
-        const t = +c.parentElement.dataset.tile, ctx = sizeCanvas(c, TW, TH, k);
-        ctx.clearRect(0, 0, TW, TH);
+    function paintSwatch(c, im, t, k) {
+      const w = tileWidth(t), ctx = sizeCanvas(c, w, TH, k);
+      ctx.clearRect(0, 0, w, TH);
+      if (isWideTile(t)) {
+        const bn = doc.data[N] & 15;
+        blit(ctx, im.bg, im.bgScale, (bn % 4) * 99, ((bn / 4) | 0) * 90, w, TH, 0, 0, w, TH);
+        blit(ctx, im.atlas, im.scale, (t % 14) * TW, ((t / 14) | 0) * TH, w, TH, 0, 0, w, TH);
+      } else {
         drawTile(ctx, im, t, 0, 0, 0);
         if (t >= 74 && t <= 77) arrow(ctx, 0, 0, t - 74);
         if (t >= 46 && t <= 55) portalLabel(ctx, 0, 0, t);
+      }
+    }
+    function paintSwatches(scope) {
+      const k = smallScale(), im = images(k);
+      for (const c of scope.querySelectorAll(".ed-tile canvas")) {
+        paintSwatch(c, im, +c.parentElement.dataset.tile, k);
       }
     }
     function markSelected() {
@@ -351,9 +362,9 @@ window.FrozenEditor = (() => {
         b.classList.toggle("selected", on);
         b.setAttribute("aria-pressed", String(on));
       }
-      const k = smallScale(), c = sizeCanvas($("editor-current-tile"), TW, TH, k);
-      c.clearRect(0, 0, TW, TH);
-      drawTile(c, images(k), prefs.tile, 0, 0, 0);
+      const k = smallScale(), cur = $("editor-current-tile");
+      cur.classList.toggle("ed-tile-wide", isWideTile(prefs.tile));
+      paintSwatch(cur, images(k), prefs.tile, k);
       $("editor-current-name").textContent = `${tileName(prefs.tile)} (#${prefs.tile})`;
     }
     function selectTile(t) {
@@ -529,11 +540,148 @@ window.FrozenEditor = (() => {
       const fruits = count(21, 27), starts = count(35, 40);
       if (!fruits) out.push(["error", "No fruits: the room can never be won."]);
       if (!starts) out.push(["warn", "No ball start: the ball appears in the first empty tile."]);
-      let startColour = 1;
-      for (let i = 0; i < N; i++) if (d[i] >= 35 && d[i] <= 40) startColour = d[i] - 35;
-      for (let c = 0; c < 6; c++) {
-        if (count(21 + c, 21 + c) && c !== startColour && !count(28 + c, 28 + c) && !count(56, 56)) {
-          out.push(["warn", `${cap(COLOURS[c])} fruit, but no ${COLOURS[c]} switch or bomb.`]);
+
+      // Reachability and bomb-budget check (matches game.c load/pass/teleport/smash rules).
+      if (fruits) {
+        let spawn = -1, firstEmpty = -1, startColour = 1;
+        let hasGuardian = false, hasSpark = false;
+        const portalExit = [-1, -1, -1, -1, -1];
+        const hasPortalEntry = [false, false, false, false, false];
+        for (let i = 0; i < N; i++) {
+          const t = d[i];
+          if (t === EMPTY && firstEmpty < 0) firstEmpty = i;
+          if (isBallStart(t)) {
+            spawn = i;
+            startColour = t - 35;
+          }
+          if (t >= 46 && t <= 50) hasPortalEntry[t - 46] = true;
+          if (isPortalExit(t) && portalExit[t - 51] < 0) portalExit[t - 51] = i;
+          if (t === 58) hasGuardian = true;
+          if (t >= 73 && t <= 77) hasSpark = true;
+        }
+        if (spawn < 0) spawn = firstEmpty >= 0 ? firstEmpty : W + 1;
+        const ortho = (i) => {
+          const nbs = [], x = i % W, y = (i / W) | 0;
+          if (x > 0) nbs.push(i - 1);
+          if (x < W - 1) nbs.push(i + 1);
+          if (y > 0) nbs.push(i - W);
+          if (y < H - 1) nbs.push(i + W);
+          return nbs;
+        };
+        const isPass = (t) =>
+          PASS.has(t) || isBallStart(t) || isWideTile(t) || (t >= 73 && t <= 77);
+        const isFruit = (t) => t >= 21 && t <= 27;
+        const zeroCost = (t) =>
+          isPass(t) || isFruit(t) || t === 56 || (hasSpark && t === 59) ||
+          (hasGuardian && t >= 13 && t <= 27);
+        const bombCost = (t) => t === 13 || (t >= 28 && t <= 33);
+
+        // 0-1 BFS from spawn: cost 0 for passable/fruits/bombs, cost 1 to break through 13 or a switch.
+        const dist = new Int16Array(N).fill(-1);
+        if (zeroCost(d[spawn])) {
+          const dq = [spawn];
+          dist[spawn] = 0;
+          let head = 0;
+          while (head < dq.length) {
+            const u = dq[head++];
+            const nbs = ortho(u), tu = d[u];
+            if (tu >= 46 && tu <= 50 && portalExit[tu - 46] >= 0) nbs.push(portalExit[tu - 46]);
+            for (const v of nbs) {
+              const tv = d[v];
+              const cost = zeroCost(tv) ? 0 : bombCost(tv) ? 1 : -1;
+              if (cost < 0) continue;
+              const nd = dist[u] + cost;
+              if (dist[v] < 0 || nd < dist[v]) {
+                dist[v] = nd;
+                if (cost === 0) dq.splice(head, 0, v);
+                else dq.push(v);
+              }
+            }
+          }
+        }
+
+        let unreachableFruits = 0, maxFruitDist = 0;
+        const bombDists = [];
+        for (let i = 0; i < N; i++) {
+          const t = d[i];
+          if (t === 56 && dist[i] >= 0) bombDists.push(dist[i]);
+          if (isFruit(t)) {
+            if (dist[i] < 0) unreachableFruits++;
+            else if (dist[i] > maxFruitDist) maxFruitDist = dist[i];
+          }
+        }
+        bombDists.sort((a, b) => a - b);
+        let accessibleBombs = 0;
+        for (const bd of bombDists) if (bd <= accessibleBombs) accessibleBombs++;
+
+        const reachableColours = new Set([startColour]);
+        for (let i = 0; i < N; i++) {
+          const t = d[i];
+          if (t >= 28 && t <= 33 && ortho(i).some((nb) => dist[nb] >= 0 && (hasGuardian || dist[nb] <= accessibleBombs))) {
+            reachableColours.add(t - 28);
+          }
+        }
+
+        if (unreachableFruits) {
+          out.push([
+            "error",
+            `${unreachableFruits} fruit${unreachableFruits === 1 ? " is" : "s are"} unreachable (blocked by unbreakable tiles).`,
+          ]);
+        }
+
+        let unmatchedFruits = 0;
+        let reportedMissingColour = false;
+        for (let c = 0; c < 6; c++) {
+          let n = 0;
+          for (let i = 0; i < N; i++) if (d[i] === 21 + c && dist[i] >= 0) n++;
+          if (n && !reachableColours.has(c)) {
+            unmatchedFruits += n;
+            if (!hasGuardian && !accessibleBombs) {
+              out.push(["error", `${cap(COLOURS[c])} fruit, but no reachable ${COLOURS[c]} switch or bomb.`]);
+              reportedMissingColour = true;
+            }
+          }
+        }
+
+        // Count pairwise-disjoint bomb-sealed fruit pockets as a lower bound on barrier bombs.
+        let disjointPockets = 0;
+        if (!hasGuardian && maxFruitDist > 0) {
+          const seen = new Uint8Array(N);
+          const usedBarriers = new Set();
+          for (let i = 0; i < N; i++) {
+            if (!isFruit(d[i]) || dist[i] <= 0 || seen[i]) continue;
+            const q = [i], barriers = [];
+            let hasActivePortalExit = false;
+            seen[i] = 1;
+            while (q.length) {
+              const u = q.pop(), tu = d[u];
+              if (isPortalExit(tu) && hasPortalEntry[tu - 51]) hasActivePortalExit = true;
+              for (const v of ortho(u)) {
+                const tv = d[v];
+                if (zeroCost(tv)) {
+                  if (!seen[v]) {
+                    seen[v] = 1;
+                    q.push(v);
+                  }
+                } else if (bombCost(tv)) {
+                  barriers.push(v);
+                }
+              }
+            }
+            if (!hasActivePortalExit && barriers.length && barriers.every((b) => !usedBarriers.has(b))) {
+              disjointPockets++;
+              for (const b of barriers) usedBarriers.add(b);
+            }
+          }
+        }
+
+        const minBarrierBombs = Math.max(maxFruitDist, disjointPockets);
+        const minBombsNeeded = minBarrierBombs + unmatchedFruits;
+        if (!hasGuardian && minBombsNeeded > accessibleBombs && !(reportedMissingColour && minBarrierBombs === 0)) {
+          out.push([
+            "error",
+            `Not enough bombs to break all fruits: need at least ${minBombsNeeded}, only ${accessibleBombs} reachable.`,
+          ]);
         }
       }
       for (let k = 0; k < 5; k++) {
@@ -585,7 +733,6 @@ window.FrozenEditor = (() => {
       $("editor-bg").value = String(doc.data[N] & 15);
       buildBgOptions();
       buildPalette();
-      buildTemplates();
       syncLibrary();
       syncStatus();
       setTool(prefs.tool);
@@ -605,19 +752,107 @@ window.FrozenEditor = (() => {
       }
       sel.value = String(doc.data[N] & 15);
     }
-    function buildTemplates() {
-      const sel = $("editor-template");
-      sel.textContent = "";
-      const add = (v, t) => {
-        const o = document.createElement("option");
-        o.value = v;
-        o.textContent = t;
-        sel.append(o);
+    // ---- Template picker ----
+    let selectedTemplate = null;
+    const templatesModal = () => $("editor-templates");
+    const templatesOpen = () => !templatesModal().hidden;
+    function templateData(v) {
+      if (v === "blank") return blankRoom();
+      if (v === "clear") {
+        const d = new Uint8Array(SIZE).fill(EMPTY);
+        d[N] = doc.data[N];
+        return d;
+      }
+      const bank = host.bank(doc.game), r = ORDER[+v + 3] - 1;
+      return bank.slice(r * SIZE, r * SIZE + SIZE);
+    }
+    function isFreshBlank() {
+      const b = blankRoom();
+      return b.every((v, i) => v === doc.data[i]);
+    }
+    function syncTemplateSelection() {
+      const fresh = isFreshBlank();
+      const apply = $("editor-templates-apply");
+      apply.disabled = !selectedTemplate;
+      apply.textContent = fresh ? "Use template" : "Replace room";
+      $("editor-templates-note").textContent = selectedTemplate
+        ? fresh
+          ? `Selected: ${selectedTemplate.label}.`
+          : `Selected: ${selectedTemplate.label}. Replaces the current room (Ctrl+Z to undo).`
+        : fresh
+          ? "Choose a template to start from."
+          : "Select a template to replace the current room (Ctrl+Z to undo).";
+      for (const b of $("editor-templates-grid").querySelectorAll(".ed-tpl")) {
+        const on = selectedTemplate?.id === b.dataset.template;
+        b.classList.toggle("selected", on);
+        b.setAttribute("aria-pressed", String(on));
+      }
+    }
+    function openTemplates() {
+      selectedTemplate = null;
+      const gameName = doc.game === 2 ? "Frozen Fruits 2" : "Frozen Fruits";
+      $("editor-templates-title").textContent = `Start from a template (${gameName})`;
+      const body = $("editor-templates-grid");
+      body.textContent = "";
+      const addSection = (title, items) => {
+        const h = document.createElement("h4");
+        h.className = "ed-group";
+        h.textContent = title;
+        const grid = document.createElement("div");
+        grid.className = "ed-tpl-grid";
+        for (const [id, label] of items) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "ed-tpl";
+          b.dataset.template = id;
+          b.setAttribute("aria-pressed", "false");
+          const thumb = thumbnail(templateData(id), doc.game, 1 / 3);
+          thumb.className = "ed-tpl-thumb";
+          const name = document.createElement("span");
+          name.textContent = label;
+          b.append(thumb, name);
+          b.onclick = () => {
+            selectedTemplate = { id, label };
+            syncTemplateSelection();
+          };
+          grid.append(b);
+        }
+        body.append(h, grid);
       };
-      add("", "Start from\u2026");
-      add("blank", "Empty room with walls");
-      add("clear", "Completely empty");
-      for (let r = 1; r <= 35; r++) add(String(r), "Copy of room " + r);
+      addSection("Blank", [
+        ["blank", "Empty room with walls"],
+        ["clear", "Completely empty"],
+      ]);
+      addSection(
+        "Copy of an existing room",
+        Array.from({ length: 35 }, (_, i) => [String(i + 1), `Room ${i + 1}`]),
+      );
+      syncTemplateSelection();
+      templatesModal().hidden = false;
+      $("editor-templates-close").focus({ preventScroll: true });
+    }
+    function closeTemplates(restoreFocus = true) {
+      if (!templatesOpen()) return;
+      templatesModal().hidden = true;
+      selectedTemplate = null;
+      if (restoreFocus) $("editor-template-btn").focus({ preventScroll: true });
+    }
+    function applyTemplate() {
+      if (!selectedTemplate) return;
+      const { id, label } = selectedTemplate;
+      pushUndo();
+      doc.data = templateData(id);
+      if (id !== "blank" && id !== "clear" && doc.name === "Untitled room") {
+        doc.name = `Room ${id} remix`;
+        $("editor-name").value = doc.name;
+      }
+      $("editor-bg").value = String(doc.data[N] & 15);
+      paintSwatches($("editor-palette"));
+      markSelected();
+      closeTemplates(false);
+      changed();
+      flash(`Loaded ${label}. Press Ctrl+Z to undo.`);
+      cvs.focus({ preventScroll: true });
     }
     function syncLibrary() {
       const ul = $("editor-library");
@@ -824,27 +1059,13 @@ window.FrozenEditor = (() => {
       markSelected();
       changed();
     };
-    $("editor-template").onchange = (e) => {
-      const v = e.target.value;
-      e.target.value = "";
-      if (!v) return;
-      pushUndo();
-      if (v === "blank") doc.data = blankRoom();
-      else if (v === "clear") {
-        const bg = doc.data[N];
-        doc.data = new Uint8Array(SIZE).fill(EMPTY);
-        doc.data[N] = bg;
-      } else {
-        const bank = host.bank(doc.game), r = ORDER[+v + 3] - 1;
-        doc.data = bank.slice(r * SIZE, r * SIZE + SIZE);
-        if (doc.name === "Untitled room") {
-          doc.name = "Room " + v + " remix";
-          $("editor-name").value = doc.name;
-        }
-      }
-      $("editor-bg").value = String(doc.data[N] & 15);
-      changed();
-    };
+    $("editor-template-btn").onclick = openTemplates;
+    $("editor-templates-close").onclick = () => closeTemplates();
+    $("editor-templates-cancel").onclick = () => closeTemplates();
+    $("editor-templates-apply").onclick = applyTemplate;
+    templatesModal().addEventListener("click", (e) => {
+      if (e.target === templatesModal()) closeTemplates();
+    });
     $("editor-new").onclick = () => {
       if (!confirmDiscard()) return;
       setDoc(newDoc(doc.game));
@@ -854,12 +1075,19 @@ window.FrozenEditor = (() => {
     $("editor-export").onclick = exportRoom;
     $("editor-import").onclick = () => $("editor-import-file").click();
     $("editor-play").onclick = () => {
-      const p = problems();
-      if (p.some(([k]) => k === "error") && !window.confirm(p[0][1] + " Play anyway?")) return;
+      const err = problems().find(([k]) => k === "error");
+      if (err && !window.confirm(err[1] + " Play anyway?")) return;
       host.play(doc.game, doc.data.slice());
     };
     $("editor-close").onclick = () => close();
     root.addEventListener("keydown", (e) => {
+      if (templatesOpen()) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          closeTemplates();
+        }
+        return;
+      }
       const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
       const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
       if (e.key === "Escape") {
@@ -912,6 +1140,7 @@ window.FrozenEditor = (() => {
     }
     function close() {
       if (!open) return;
+      closeTemplates(false);
       open = false;
       root.hidden = true;
       document.body.classList.remove("editor-open");

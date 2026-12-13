@@ -90,6 +90,7 @@ class FakeElement {
     const match = (el) => {
       if (sel === "[data-tool]") return "tool" in el.dataset;
       if (sel === ".ed-tile") return el.className.split(/\s+/).includes("ed-tile");
+      if (sel === ".ed-tpl") return el.className.split(/\s+/).includes("ed-tpl");
       if (sel === ".ed-tile canvas") {
         return el.tagName === "CANVAS" && el.parentElement?.className.split(/\s+/).includes("ed-tile");
       }
@@ -142,7 +143,14 @@ function createHarness(initialStorage = {}) {
     ["select", "editor-bg"],
     ["input", "editor-grid"],
     ["select", "editor-textures"],
-    ["select", "editor-template"],
+    ["button", "editor-template-btn"],
+    ["div", "editor-templates"],
+    ["h3", "editor-templates-title"],
+    ["button", "editor-templates-close"],
+    ["div", "editor-templates-grid"],
+    ["span", "editor-templates-note"],
+    ["button", "editor-templates-cancel"],
+    ["button", "editor-templates-apply"],
     ["ul", "editor-library"],
     ["p", "editor-library-empty"],
     ["p", "editor-flash"],
@@ -154,6 +162,8 @@ function createHarness(initialStorage = {}) {
     ["button", "editor-close"],
   ];
   for (const [tag, id] of ids) root.append(make(tag, id));
+  byId.get("editor-templates").hidden = true;
+  byId.get("editor-templates-apply").disabled = true;
   const toolButtons = {};
   for (const tool of ["draw", "rect", "fill", "pick"]) {
     const b = make("button");
@@ -206,6 +216,8 @@ function createHarness(initialStorage = {}) {
   vm.runInNewContext(code, sandbox, { filename: "src/web/editor.js" });
 
   const bank = new Uint8Array(39 * (N + 1)).fill(EMPTY);
+  // Seed room 1 (bank index ORDER[4] - 1 = 14 - 1 = 13) with a recognisable fruit.
+  bank[13 * (N + 1) + 5 * W + 5] = 21;
   const editor = win.FrozenEditor.create({
     game: () => 1,
     bank: () => bank,
@@ -254,7 +266,7 @@ function createHarness(initialStorage = {}) {
   };
   const checks = () => byId.get("editor-checks").children.map((li) => li.textContent);
 
-  return { editor, byId, selectTile, selectTool, clickCell, dragCells, room, countTile, checks };
+  return { editor, root, byId, selectTile, selectTool, clickCell, dragCells, room, countTile, checks };
 }
 
 // 1. Draw tool: only one portal destination per colour; different colours coexist.
@@ -370,4 +382,179 @@ function createHarness(initialStorage = {}) {
   assert.ok(!h.checks().some((m) => m.includes("multiple exits")));
 }
 
-console.log("PASS: editor allows only one portal destination per colour (draw, rect, fill, undo, checks)");
+// 5. Template picker modal: requires explicit confirmation and never erases on open/select/cancel.
+{
+  const h = createHarness();
+  h.selectTool("draw");
+  h.selectTile(21); // yellow fruit
+  h.clickCell(6, 6);
+  assert.equal(h.room()[6 * W + 6], 21);
+
+  // Opening Templates modal does not erase the room; Apply is disabled until a card is picked.
+  h.byId.get("editor-template-btn").click();
+  assert.equal(h.byId.get("editor-templates").hidden, false, "template modal opens");
+  assert.equal(h.byId.get("editor-templates-apply").disabled, true, "apply disabled initially");
+  assert.equal(h.byId.get("editor-templates-apply").textContent, "Replace room");
+  assert.equal(h.room()[6 * W + 6], 21, "opening templates does not modify room");
+
+  // Selecting a template card highlights it and enables Apply, without overwriting the room yet.
+  const cards = h.byId.get("editor-templates-grid").querySelectorAll(".ed-tpl");
+  assert.equal(cards.length, 37, "2 blank templates + 35 room templates");
+  const room1 = cards.find((c) => c.dataset.template === "1");
+  room1.click();
+  assert.equal(room1.classList.contains("selected"), true);
+  assert.equal(h.byId.get("editor-templates-apply").disabled, false);
+  assert.equal(h.room()[6 * W + 6], 21, "selecting a template card does not erase room");
+
+  // Pressing Escape closes the template modal without closing the editor or changing the room.
+  h.root.dispatch("keydown", { key: "Escape" });
+  assert.equal(h.byId.get("editor-templates").hidden, true, "Escape closes template modal");
+  assert.equal(h.editor.isOpen(), true, "Escape keeps editor open");
+  assert.equal(h.room()[6 * W + 6], 21, "cancelling keeps existing room");
+
+  // Re-open, select Room 1, and explicitly confirm Apply.
+  h.byId.get("editor-template-btn").click();
+  const room1Again = h.byId
+    .get("editor-templates-grid")
+    .querySelectorAll(".ed-tpl")
+    .find((c) => c.dataset.template === "1");
+  room1Again.click();
+  h.byId.get("editor-templates-apply").click();
+  assert.equal(h.byId.get("editor-templates").hidden, true, "apply closes template modal");
+  assert.equal(h.room()[6 * W + 6], EMPTY, "previous room replaced");
+  assert.equal(h.room()[5 * W + 5], 21, "Room 1 content loaded");
+
+  // Undo reverts the template replacement.
+  h.byId.get("editor-undo").click();
+  assert.equal(h.room()[6 * W + 6], 21, "undo restores room prior to template");
+}
+
+// 6. Airplanes / flyers (42, 44) render at full 44x30 width in palette and current-tile preview.
+{
+  const h = createHarness();
+  for (const t of [42, 44]) {
+    const btn = h.root.querySelectorAll(".ed-tile").find((b) => +b.dataset.tile === t);
+    assert.ok(btn.className.split(/\s+/).includes("ed-tile-wide"), `tile ${t} has wide swatch class`);
+    const canvas = btn.children[0];
+    assert.equal(canvas.width, 44, `tile ${t} swatch canvas is 44px wide`);
+    assert.equal(canvas.height, 30, `tile ${t} swatch canvas is 30px tall`);
+
+    h.selectTile(t);
+    const cur = h.byId.get("editor-current-tile");
+    assert.equal(cur.classList.contains("ed-tile-wide"), true, `current preview wide for tile ${t}`);
+    assert.equal(cur.width, 44, `current preview canvas is 44px wide for tile ${t}`);
+  }
+
+  h.selectTile(7);
+  const cur = h.byId.get("editor-current-tile");
+  assert.equal(cur.classList.contains("ed-tile-wide"), false, "normal tile clears wide class");
+  assert.equal(cur.width, 33, "normal tile current preview is 33px wide");
+}
+
+// 7. Ready-to-play reachability and bomb-budget checks.
+{
+  const makeDraft = (setup) => {
+    const data = new Uint8Array(N + 1).fill(EMPTY);
+    for (let i = 0; i < N; i++) {
+      const x = i % W, y = (i / W) | 0;
+      if (!x || !y || x === W - 1 || y === H - 1) data[i] = 7;
+    }
+    data[2 * W + 2] = 36; // green ball start
+    setup(data);
+    return createHarness({
+      [draftKey]: JSON.stringify({
+        id: null,
+        name: "Check room",
+        game: 1,
+        data: Buffer.from(data).toString("base64"),
+        saved: "",
+      }),
+    });
+  };
+
+  // Fruit completely walled off by unbreakable tiles -> unreachable error.
+  const walled = makeDraft((d) => {
+    d[10 * W + 10] = 22; // green fruit
+    d[9 * W + 10] = 7;
+    d[11 * W + 10] = 7;
+    d[10 * W + 9] = 7;
+    d[10 * W + 11] = 7;
+  });
+  assert.ok(
+    walled.checks().some((m) => m.includes("1 fruit is unreachable")),
+    `expected unreachable error, got: ${JSON.stringify(walled.checks())}`,
+  );
+
+  // Same walled fruit, but reachable via portal -> ready to play.
+  const viaPortal = makeDraft((d) => {
+    d[10 * W + 10] = 22;
+    d[10 * W + 11] = 51; // portal 1 exit inside box
+    d[9 * W + 10] = 7;
+    d[9 * W + 11] = 7;
+    d[11 * W + 10] = 7;
+    d[11 * W + 11] = 7;
+    d[10 * W + 9] = 7;
+    d[10 * W + 12] = 7;
+    d[3 * W + 3] = 46; // portal 1 entrance outside
+  });
+  assert.ok(
+    viaPortal.checks().some((m) => m.startsWith("Ready to play:")),
+    `expected ready to play via portal, got: ${JSON.stringify(viaPortal.checks())}`,
+  );
+
+  // Fruit behind a breakable block (13) with 0 bombs -> not enough bombs error.
+  const noBomb = makeDraft((d) => {
+    d[10 * W + 10] = 22;
+    d[9 * W + 10] = 7;
+    d[11 * W + 10] = 7;
+    d[10 * W + 9] = 13; // breakable block
+    d[10 * W + 11] = 7;
+  });
+  assert.ok(
+    noBomb.checks().some((m) => m.includes("Not enough bombs")),
+    `expected bomb error, got: ${JSON.stringify(noBomb.checks())}`,
+  );
+
+  // Same room with 1 reachable bomb -> ready to play.
+  const oneBomb = makeDraft((d) => {
+    d[10 * W + 10] = 22;
+    d[9 * W + 10] = 7;
+    d[11 * W + 10] = 7;
+    d[10 * W + 9] = 13;
+    d[10 * W + 11] = 7;
+    d[4 * W + 4] = 56; // bomb pickup
+  });
+  assert.ok(
+    oneBomb.checks().some((m) => m.startsWith("Ready to play:")),
+    `expected ready to play with 1 bomb, got: ${JSON.stringify(oneBomb.checks())}`,
+  );
+
+  // Two separate 13-sealed fruit pockets with only 1 bomb -> not enough bombs.
+  const twoPocketsOneBomb = makeDraft((d) => {
+    for (const cx of [6, 16]) {
+      d[10 * W + cx] = 22;
+      d[9 * W + cx] = 7;
+      d[11 * W + cx] = 7;
+      d[10 * W + cx - 1] = 13;
+      d[10 * W + cx + 1] = 7;
+    }
+    d[4 * W + 4] = 56;
+  });
+  assert.ok(
+    twoPocketsOneBomb.checks().some((m) => m.includes("need at least 2, only 1")),
+    `expected need>=2 bomb error, got: ${JSON.stringify(twoPocketsOneBomb.checks())}`,
+  );
+
+  // Two unmatched-colour fruits with only 1 bomb and no switch -> not enough bombs.
+  const twoRedOneBomb = makeDraft((d) => {
+    d[5 * W + 5] = 24; // red fruit
+    d[5 * W + 8] = 24; // red fruit
+    d[4 * W + 4] = 56; // only 1 bomb
+  });
+  assert.ok(
+    twoRedOneBomb.checks().some((m) => m.includes("need at least 2, only 1")),
+    `expected unmatched fruit bomb error, got: ${JSON.stringify(twoRedOneBomb.checks())}`,
+  );
+}
+
+console.log("PASS: editor portal rules, template picker, wide flyers, and reachability checks");

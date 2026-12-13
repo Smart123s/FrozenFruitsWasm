@@ -309,7 +309,7 @@
                         <label class="ed-check"><input type="checkbox" id="editor-grid"> Grid</label>
                         <select id="editor-bg" aria-label="Background"></select>
                         <select id="editor-textures" aria-label="Textures" title="Textures (T)"></select>
-                        <select id="editor-template" aria-label="Start from a template"></select>
+                        <button type="button" id="editor-template-btn" title="Start from a blank room or copy an existing room">Templates&hellip;</button>
                     </div>
                     <div class="ed-canvas-wrap">
                         <canvas id="editor-canvas" tabindex="0" aria-label="Room, 24 by 20 tiles"></canvas>
@@ -337,6 +337,22 @@
                         <ul class="ed-library" id="editor-library"></ul>
                     </section>
                 </aside>
+            </div>
+            <div class="ed-modal" id="editor-templates" role="dialog" aria-modal="true" aria-labelledby="editor-templates-title" hidden>
+                <div class="ed-modal-card">
+                    <header class="ed-modal-head">
+                        <h3 class="ed-modal-title" id="editor-templates-title">Start from a template</h3>
+                        <button type="button" id="editor-templates-close" class="ed-close" aria-label="Close templates" title="Close (Esc)">&times;</button>
+                    </header>
+                    <div class="ed-modal-body" id="editor-templates-grid"></div>
+                    <footer class="ed-modal-foot">
+                        <span class="ed-modal-note" id="editor-templates-note">Select a template to replace the current room.</span>
+                        <div class="ed-modal-actions">
+                            <button type="button" id="editor-templates-cancel">Cancel</button>
+                            <button type="button" id="editor-templates-apply" class="ed-primary" disabled>Replace room</button>
+                        </div>
+                    </footer>
+                </div>
             </div>
             <input type="file" id="editor-import-file" accept=".json,.ffroom,.bin,application/json,application/octet-stream" hidden>
         </section>
