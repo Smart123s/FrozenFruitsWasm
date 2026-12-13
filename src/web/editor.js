@@ -47,6 +47,9 @@ window.FrozenEditor = (() => {
   for (let b = 0; b < 16; b++) NAMES[85 + b] = `Background ${b + 1} wall (solid)`;
   const tileName = (t) => NAMES[t] || `Tile ${t}`;
   const PASS = new Set([34, 83, 84, 58, 81, 82, ...range(46, 55)]);
+  const isBallStart = (t) => t >= 35 && t <= 40;
+  const isPortalExit = (t) => t >= 51 && t <= 55;
+  const isUniqueTile = (t) => isBallStart(t) || isPortalExit(t);
 
   const GROUPS = [
     ["Basics", [EMPTY, WALL, 0, 1, 9, 12, 8, 10, 11, 2, 3, 4, 5, 6, 13]],
@@ -243,7 +246,12 @@ window.FrozenEditor = (() => {
     function preview() {
       if (!stroke || stroke.tool !== "rect") return null;
       const d = doc.data.slice();
-      for (const i of rectCells(stroke.start, stroke.end)) d[i] = stroke.tile;
+      if (isUniqueTile(stroke.tile)) {
+        clearDuplicates(d, stroke.end, stroke.tile);
+        d[stroke.end] = stroke.tile;
+      } else {
+        for (const i of rectCells(stroke.start, stroke.end)) d[i] = stroke.tile;
+      }
       return d;
     }
     function render() {
@@ -386,6 +394,10 @@ window.FrozenEditor = (() => {
       return true;
     }
     function fill(i, t) {
+      if (isUniqueTile(t)) {
+        placeTile(i, t);
+        return;
+      }
       const from = doc.data[i];
       if (from === t) return;
       const q = [i], seen = new Uint8Array(N);
@@ -403,12 +415,30 @@ window.FrozenEditor = (() => {
         }
       }
     }
-    // Only one ball start per room: the engine keeps the last one it reads.
-    function placeTile(i, t) {
-      if (t >= 35 && t <= 40) {
-        for (let k = 0; k < N; k++) if (k !== i && doc.data[k] >= 35 && doc.data[k] <= 40) doc.data[k] = EMPTY;
+    // Only one ball start per room (the engine keeps the last one it reads) and
+    // one portal destination per colour (the engine uses the first one it finds).
+    function clearDuplicates(data, i, t) {
+      let cleared = false;
+      if (isBallStart(t)) {
+        for (let k = 0; k < N; k++) {
+          if (k !== i && isBallStart(data[k])) {
+            data[k] = EMPTY;
+            cleared = true;
+          }
+        }
+      } else if (isPortalExit(t)) {
+        for (let k = 0; k < N; k++) {
+          if (k !== i && data[k] === t) {
+            data[k] = EMPTY;
+            cleared = true;
+          }
+        }
       }
-      return setCell(i, t);
+      return cleared;
+    }
+    function placeTile(i, t) {
+      const cleared = clearDuplicates(doc.data, i, t);
+      return setCell(i, t) || cleared;
     }
     function cellAt(e) {
       const r = cvs.getBoundingClientRect(),
@@ -439,6 +469,7 @@ window.FrozenEditor = (() => {
       pushUndo();
       if (tool === "fill") {
         fill(i, tile);
+        if (undo.length && undo[undo.length - 1].every((v, k) => v === doc.data[k])) undo.pop();
         changed();
         return;
       }
@@ -470,7 +501,8 @@ window.FrozenEditor = (() => {
     function endStroke(e) {
       if (!stroke || stroke.id !== e.pointerId) return;
       if (stroke.tool === "rect") {
-        for (const i of rectCells(stroke.start, stroke.end)) placeTile(i, stroke.tile);
+        if (isUniqueTile(stroke.tile)) placeTile(stroke.end, stroke.tile);
+        else for (const i of rectCells(stroke.start, stroke.end)) placeTile(i, stroke.tile);
       }
       // Drop an undo step that changed nothing.
       if (undo.length && undo[undo.length - 1].every((v, k) => v === doc.data[k])) undo.pop();
@@ -505,8 +537,11 @@ window.FrozenEditor = (() => {
         }
       }
       for (let k = 0; k < 5; k++) {
-        if (count(46 + k, 46 + k) && !count(51 + k, 51 + k)) {
+        const exits = count(51 + k, 51 + k);
+        if (count(46 + k, 46 + k) && !exits) {
           out.push(["warn", `Portal ${k + 1} has an entrance but no exit.`]);
+        } else if (exits > 1) {
+          out.push(["warn", `Portal ${k + 1} has multiple exits: only the first is used.`]);
         }
       }
       for (let i = 0; i < N; i++) {
