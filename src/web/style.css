@@ -331,10 +331,10 @@ kbd.wide {
   background: transparent;
   border: 2px solid currentColor;
 }
-.pad-a { color: #a8cf82; }
-.pad-b { color: #a8cf82; }
-.pad-x { color: #a8cf82; }
-.pad-y { color: #a8cf82; }
+.pad-a { color: #5ec95e; }
+.pad-b { color: #ef5b5b; }
+.pad-x { color: #58a6ff; }
+.pad-y { color: #f2c94c; }
 .pad-bumper {
   min-width: 38px;
   padding: 0 8px;
