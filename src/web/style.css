@@ -143,8 +143,8 @@ canvas {
   }
 }
 
-/* ---- Layout with the controls side panel ---- */
-body.controls-open #shell {
+/* ---- Layout with a side panel (controls or debug) ---- */
+body.side-panel-open #shell {
   width: min(100%, calc(960px + var(--panel-w) + var(--panel-gap)));
 }
 .play {
@@ -158,21 +158,22 @@ body.controls-open #shell {
   flex: 0 1 auto;
   align-self: flex-start;
 }
-body.controls-open .play > .stage {
+body.side-panel-open .play > .stage {
   width: min(calc(100% - var(--panel-w) - var(--panel-gap)), calc((100dvh - 105px)*4/3));
 }
-.controls-toggle[aria-expanded="true"] {
+.controls-toggle[aria-expanded="true"],
+.debug-toggle[aria-expanded="true"] {
   background: #33503a;
   border-color: #a8cf82;
 }
 
-/* ---- Controls panel ---- */
-.controls {
+/* ---- Side panels (controls & debug) ---- */
+.side-panel {
   position: relative;
   flex: 0 0 var(--panel-w);
   min-height: 260px;
 }
-.controls-inner {
+.side-panel-inner {
   position: absolute;
   inset: 0;
   display: flex;
@@ -183,6 +184,7 @@ body.controls-open .play > .stage {
   background: #18191b;
   border: 1px solid #2b2d30;
   border-radius: 8px;
+  text-align: left;
 }
 .controls-head {
   display: flex;
@@ -421,22 +423,22 @@ kbd.wide {
 
 /* Narrow screens: panel goes below the game */
 @media (max-width: 899px) {
-  body.controls-open #shell {
+  body.side-panel-open #shell {
     width: min(100%, 960px);
   }
   .play {
     flex-direction: column;
     align-items: center;
   }
-  body.controls-open .play > .stage {
+  body.side-panel-open .play > .stage {
     width: min(100%, calc((100dvh - 105px)*4/3));
   }
-  .controls {
+  .side-panel {
     flex: none;
     width: min(100%, 480px);
     min-height: 0;
   }
-  .controls-inner {
+  .side-panel-inner {
     position: static;
   }
 }
@@ -722,46 +724,7 @@ kbd.wide {
   }
 }
 
-/* ---- Debug menu (dropdown under the toolbar button) ---- */
-.debug-wrap {
-  position: relative;
-}
-.debug-toggle[aria-expanded="true"] {
-  background: #33503a;
-  border-color: #a8cf82;
-}
-.debug {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 40;
-  width: min(360px, calc(100vw - 32px));
-  max-height: calc(100dvh - 80px);
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 14px;
-  background: #18191b;
-  border: 1px solid #2b2d30;
-  border-radius: 8px;
-  box-shadow: 0 10px 32px #000a;
-  text-align: left;
-}
-.debug[hidden] {
-  display: none;
-}
-/* On narrow screens the button sits off-centre, so a panel centred on it
-   runs off the left edge. Anchor it to the full-width toolbar instead. */
-@media (max-width: 560px) {
-  .toolbar {
-    position: relative;
-  }
-  .debug-wrap {
-    position: static;
-  }
-}
+/* ---- Debug menu (side panel) ---- */
 .debug-head {
   display: flex;
   align-items: center;

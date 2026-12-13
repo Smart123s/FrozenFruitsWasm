@@ -565,20 +565,25 @@
       .test(navigator.userAgent) ||
     typeof window.webOSSystem !== "undefined" ||
     typeof window.PalmSystem !== "undefined";
-  // Controls side panel: collapsible, remembers its state, and picks the tab
-  // for the detected input device until the player chooses one themselves.
+  // Side panels (controls and debug share the same space; only one can be open).
   const controlsKey = "frozen-fruits-wasm-controls-panel-v1",
     controlsPanel = $("controls-panel"),
     controlsToggle = $("controls-toggle"),
     controlsTabs = [...document.querySelectorAll(".controls-tab")];
-  let controlsTabChosen = false;
+  let controlsTabChosen = false,
+    debugOpen = false;
+  function syncSidePanelLayout() {
+    const open = !(controlsPanel?.hidden ?? true) || debugOpen;
+    document.body.classList.toggle("side-panel-open", open);
+    dirty = true;
+  }
   function setControlsOpen(open, remember) {
     if (!controlsPanel) return;
+    if (open && debugOpen) setDebugOpen(false);
     controlsPanel.hidden = !open;
-    document.body.classList.toggle("controls-open", open);
     controlsToggle?.setAttribute("aria-expanded", String(open));
     if (remember) store(controlsKey, { open });
-    dirty = true;
+    syncSidePanelLayout();
   }
   function selectControlsTab(scheme) {
     for (const tab of controlsTabs) {
@@ -2605,8 +2610,7 @@
     hitboxes: false,
     slot: 1,
   };
-  let debugOpen = false,
-    debugSyncAt = 0,
+  let debugSyncAt = 0,
     debugPrefs = { ...debugDefaults, ...read(debugPrefsKey, {}) },
     fpsFrames = 0,
     fpsAt = 0,
@@ -2639,12 +2643,19 @@
     }
   }
   function setDebugOpen(open) {
+    if (open && controlsPanel && !controlsPanel.hidden) {
+      setControlsOpen(false, false);
+    }
     debugOpen = open;
     $("debug-panel").hidden = !open;
     $("debug-toggle").setAttribute("aria-expanded", String(open));
+    syncSidePanelLayout();
     if (open) syncDebug(true);
   }
-  $("debug-toggle").onclick = () => setDebugOpen(!debugOpen);
+  $("debug-toggle").onclick = () => {
+    setDebugOpen(!debugOpen);
+    cvs.focus({ preventScroll: true });
+  };
   $("debug-close").onclick = () => {
     setDebugOpen(false);
     cvs.focus({ preventScroll: true });
