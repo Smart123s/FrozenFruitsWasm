@@ -126,6 +126,11 @@ canvas {
 .hint a:hover {
   color: #e8eee8;
 }
+.hint.is-hidden {
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+}
 [hidden] {
   display: none!important;
 }

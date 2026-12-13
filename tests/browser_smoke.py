@@ -43,11 +43,18 @@ with sync_playwright() as p:
     assert page.evaluate("__frozenUI.mode") == "main"
     assert page.evaluate("__frozenUI.track") == 2
     assert page.evaluate("__frozenUI.backend") == "none"
+    assert page.locator("#audio-hint").is_visible()
+    stage_before = page.locator("#stage").bounding_box()
     # Scale option sits immediately below game speed, defaults to 100%, and
     # can be changed through the bitmap menu without altering game speed.
     assert page.evaluate("__frozenUI.viewport.scale") == 100
     for _ in range(4):
         page.keyboard.press("ArrowDown")
+    page.wait_for_function(
+        'document.querySelector("#audio-hint").classList.contains("is-hidden")'
+    )
+    assert not page.locator("#audio-hint").is_visible()
+    assert page.locator("#stage").bounding_box() == stage_before
     assert page.evaluate("__frozenUI.selection") == 4
 
     # Verify a seamless original-colour background, full-width bottom strip,

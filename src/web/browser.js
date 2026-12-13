@@ -682,6 +682,12 @@
       }
     } catch {}
   }
+  function setAudioHintHidden(hidden) {
+    const el = $("audio-hint");
+    if (!el) return;
+    el.classList.toggle("is-hidden", hidden);
+    el.setAttribute("aria-hidden", hidden ? "true" : "false");
+  }
   function audioContext() {
     ensureAudioSession();
     if (!soundCtx) {
@@ -693,6 +699,7 @@
             return;
           }
           musicUnlocked = true;
+          setAudioHintHidden(true);
           tryMusic();
           if (!bankAttempted && settings.music && mode !== "quit") {
             tryDefaultBank();
@@ -807,6 +814,7 @@
         } catch {}
         ac.resume().then(() => {
           if (ac.state === "running") {
+            setAudioHintHidden(true);
             tryMusic();
             if (!bankAttempted && settings.music && mode !== "quit") {
               tryDefaultBank();
@@ -814,6 +822,7 @@
           }
         }).catch(() => {});
       } else {
+        setAudioHintHidden(true);
         if (
           settings.music && mode !== "quit" &&
           (!music || !music.enabled || music.paused)
@@ -894,6 +903,7 @@
     if (e.persisted) {
       musicUnlocked = false;
       bankAttempted = false;
+      setAudioHintHidden(false);
     }
   });
   function tile(t, x, y) {
