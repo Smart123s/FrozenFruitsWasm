@@ -82,6 +82,7 @@ static int pass(int t) {
 }
 static int solid(int tx, int ty) { return !pass(get(tx, ty)); }
 static int isfruit(int t) { return between(t, 21, 27); }
+static int room_hub(int n) { return n < 12 ? 1 : n < 22 ? 2 : 3; }
 static int tubeid(int tx, int ty) {
   int lo = room == 1   ? 0
            : room == 2 ? 12
@@ -837,14 +838,26 @@ EXPORT void select_hub(int h) {
   rety = h == 3 ? 12 : 17;
   load(h, -1, -1);
 }
+EXPORT void select_room(int n) {
+  if (n < 1 || n > 35)
+    return;
+  int i = n - 1;
+  practice = 0;
+  custom = 0;
+  hub = room_hub(i);
+  retx = tubex[i] - 1;
+  rety = tubey[i];
+  load(n + 4, -1, -1);
+}
 EXPORT void practice_room(int n) {
   if (n < 1 || n > 35)
     return;
+  int i = n - 1;
   practice = 1;
-  hub = 1;
   custom = 0;
-  retx = 10;
-  rety = 17;
+  hub = room_hub(i);
+  retx = tubex[i] - 1;
+  rety = tubey[i];
   load(n + 4, -1, -1);
 }
 EXPORT void tick(int keys, float dt) {
@@ -904,11 +917,6 @@ EXPORT void tick(int keys, float dt) {
         delay = 0;
         events |= 1024;
         return;
-      } else if (practice) {
-        if (room < 39)
-          load(room + 1, -1, -1);
-        else
-          new_game();
       } else
         returnhub();
     } else

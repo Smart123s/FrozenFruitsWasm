@@ -188,6 +188,45 @@ try {
     assert.equal(c.get_y(), (ty + 1) * 30 + 9);
     assert.equal(c.get_stars(), 0);
     assert.ok(c.get_waiting());
+    // Direct room entry (URL router / Level menu) returns to the same hub
+    // and tube position on both completion and leave_room.
+    solved.fill(0);
+    c.select_room(n + 1);
+    assert.equal(c.get_room(), n + 5);
+    assert.equal(c.get_practice(), 0);
+    start();
+    tick(30);
+    assert.equal(c.get_status(), 2);
+    assert.equal(c.get_stars(), 1);
+    assert.equal(c.get_saveflag(), 1);
+    tick(300, 4);
+    assert.equal(c.get_room(), h);
+    assert.equal(c.get_map(ty * 24 + tx), 102);
+    assert.equal(c.get_x(), tx * 33 + 10);
+    assert.equal(c.get_y(), (ty + 1) * 30 + 9);
+    assert.equal(c.get_waiting(), 3);
+    solved.fill(0);
+    c.select_room(n + 1);
+    assert.equal(c.get_room(), n + 5);
+    c.leave_room();
+    assert.equal(c.get_room(), h);
+    assert.equal(c.get_x(), tx * 33 + 10);
+    assert.equal(c.get_y(), (ty + 1) * 30 + 9);
+    assert.equal(c.get_stars(), 0);
+    assert.ok(c.get_waiting());
+    // Practice room also returns below the same tube without awarding a star.
+    solved.fill(0);
+    c.practice_room(n + 1);
+    assert.equal(c.get_room(), n + 5);
+    start();
+    tick(30);
+    assert.equal(c.get_status(), 2);
+    assert.equal(c.get_stars(), 0);
+    tick(300, 4);
+    assert.equal(c.get_room(), h);
+    assert.equal(c.get_map(ty * 24 + tx), 101);
+    assert.equal(c.get_x(), tx * 33 + 10);
+    assert.equal(c.get_y(), (ty + 1) * 30 + 9);
   }
   console.log(
     "PASS: all 35 original tube coordinates in all three hubs; completion and leave-level return, stars, held-thrust lockout, and release-press-release restart. Puzzle completion uses one-fruit fixtures.",

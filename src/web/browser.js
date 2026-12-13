@@ -2374,7 +2374,13 @@
     } else {
       let i = +v;
       if (i) {
-        core.practice_room(i);
+        if (isTitleMode(mode)) {
+          new Uint8Array(core.memory.buffer, core.save_buffer(), 35).set(
+            progress,
+          );
+          persistProgress();
+        }
+        core.select_room(i);
         launch();
         tryMusic();
       } else syncPractice();
