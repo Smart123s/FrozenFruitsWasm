@@ -203,9 +203,61 @@ def read_asset(name, path):
     return data
 
 
+DEFAULT_REPO_URL = "https://github.com/Smart123s/FrozenFruitsWasm"
+SLOPGS_REPO_URL = "https://github.com/sloptainment/slopgs"
+
+
+def repo_url():
+    server = os.environ.get("GITHUB_SERVER_URL", "").strip().rstrip("/")
+    repo = os.environ.get("GITHUB_REPOSITORY", "").strip().strip("/")
+    if server and repo:
+        return f"{server}/{repo}"
+    try:
+        remote = subprocess.check_output(
+            ["git", "-C", str(ROOT), "remote", "get-url", "origin"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        if remote.startswith("git@github.com:"):
+            remote = "https://github.com/" + remote.removeprefix("git@github.com:")
+        if remote.startswith(("https://", "http://")):
+            return remote.removesuffix(".git")
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    return DEFAULT_REPO_URL
+
+
+def repo_commit():
+    try:
+        return subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    return os.environ.get("GITHUB_SHA", "").strip() or "unknown"
+
+
 def package(args, game, synth, slopgs):
     web = ROOT / "src/web"
-    page = (web / "page.html").read_text()
+    repo = repo_url()
+    commit = repo_commit()
+    slopgs_url = (
+        f"{SLOPGS_REPO_URL}/tree/{COMMIT}" if COMMIT != "unknown" else SLOPGS_REPO_URL
+    )
+    commit_html = (
+        f'<a href="{repo}/commit/{commit}" target="_blank" rel="noopener noreferrer">{commit[:7]}</a>'
+        if commit != "unknown"
+        else "unknown"
+    )
+    page = (
+        (web / "page.html")
+        .read_text(encoding="utf-8")
+        .replace("<!--__SLOPGS_URL__-->", slopgs_url)
+        .replace("<!--__REPO_URL__-->", repo)
+        .replace("<!--__COMMIT_HTML__-->", commit_html)
+    )
     scripts = ("assets.js", "renderer.js", "music.js", "editor.js", "browser.js")
     hd_available = all((CACHE / "assets/hd" / n).is_file() for n in HD_GRAPHICS)
     sources = {

@@ -94,10 +94,22 @@ class SourceLayout(unittest.TestCase):
         self.assertFalse((ROOT / "assets").exists())
         self.assertTrue((site / "favicon.png").is_file())
         self.assertEqual((site / "favicon.png").read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+        index_html = (site / "index.html").read_text(encoding="utf-8")
         self.assertIn(
             '<link rel="icon" type="image/png" href="favicon.png">',
-            (site / "index.html").read_text(),
+            index_html,
         )
+        head = git("rev-parse", "HEAD").decode().strip()
+        self.assertIn(
+            f'href="https://github.com/sloptainment/slopgs/tree/{slopgs.COMMIT}"',
+            index_html,
+        )
+        self.assertNotIn("AI generated WASM port", index_html)
+        self.assertIn("AI generated &middot;", index_html)
+        self.assertIn("Source code on GitHub", index_html)
+        self.assertIn(f'/commit/{head}"', index_html)
+        self.assertIn(f">{head[:7]}</a>", index_html)
+        self.assertNotIn("<!--__", index_html)
         if (site / "assets/gm.dls").is_file():
             soundfont.verify_soundfont(site / "assets/gm.dls")
 
@@ -106,10 +118,21 @@ class SourceLayout(unittest.TestCase):
         if not standalone.is_file():
             self.skipTest("Standalone HTML not built (split-only build).")
         site = ROOT / "dist/site"
-        html = standalone.read_text()
+        html = standalone.read_text(encoding="utf-8")
         self.assertIn(
             '<link rel="icon" type="image/png" href="data:image/png;base64,', html
         )
+        head = git("rev-parse", "HEAD").decode().strip()
+        self.assertIn(
+            f'href="https://github.com/sloptainment/slopgs/tree/{slopgs.COMMIT}"',
+            html,
+        )
+        self.assertNotIn("AI generated WASM port", html)
+        self.assertIn("AI generated &middot;", html)
+        self.assertIn("Source code on GitHub", html)
+        self.assertIn(f'/commit/{head}"', html)
+        self.assertIn(f">{head[:7]}</a>", html)
+        self.assertNotIn("<!--__", html)
         config = json.loads(
             html.split("window.FROZEN_CONFIG=", 1)[1].split(";</script>", 1)[0]
         )
