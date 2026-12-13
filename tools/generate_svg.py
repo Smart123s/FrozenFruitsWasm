@@ -248,10 +248,17 @@ def build_tilemap(game_num: int) -> str:
             6,
             '<rect width="33" height="30" fill="#7bd673"/>'
             '<polygon points="16.5,0 33,15 16.5,30 0,15" fill="#6bc66b"/>'
-            '<path d="M16.5 30 Q14.5 16 17 0" fill="none" stroke="#063c06" stroke-width="4.8"/>'
-            '<path d="M16.5 30 Q14.5 16 17 0" fill="none" stroke="#00e000" stroke-width="2.4"/>'
-            '<path d="M15.5 25 C5 24 5 16 15 17 Z M17.5 17 C28 16 28 8 17.5 9 Z '
-            'M15.5 9 C5 8 6 1 16 3 Z" fill="#18e818" stroke="#063c06" stroke-width="1.3"/>',
+            # Wide opposing leaf pairs (x=1.5..31.5) filling the 33x30 solid hitbox like OG
+            '<path d="M15.5 23 C9 25 2 22 1.8 17.5 C6 15.5 12 16.5 15.5 20.5 Z" fill="#18e018" stroke="#063c06" stroke-width="1.3" stroke-linejoin="round"/>'
+            '<path d="M17.5 23 C24 25 31 22 31.2 17.5 C27 15.5 21 16.5 17.5 20.5 Z" fill="#18e018" stroke="#063c06" stroke-width="1.3" stroke-linejoin="round"/>'
+            '<path d="M15.5 9.5 C9 11.5 2 8.5 1.8 4 C6 2 12 3 15.5 7 Z" fill="#18e018" stroke="#063c06" stroke-width="1.3" stroke-linejoin="round"/>'
+            '<path d="M17.5 9.5 C24 11.5 31 8.5 31.2 4 C27 2 21 3 17.5 7 Z" fill="#18e018" stroke="#063c06" stroke-width="1.3" stroke-linejoin="round"/>'
+            # Subtle leaf vein highlights
+            '<path d="M14 21.5 Q8.5 21 4.2 18.4 M19 21.5 Q24.5 21 28.8 18.4 M14 8 Q8.5 7.5 4.2 4.9 M19 8 Q24.5 7.5 28.8 4.9" fill="none" stroke="#80ff78" stroke-width="1.0" stroke-linecap="round" opacity="0.7"/>'
+            # Thick continuous stem centered at x=16.5 extending past y=0/30 so stacked tiles connect seamlessly
+            '<path d="M16.5 -2 C16.5 5 15.6 10 16.5 15 C17.4 20 16.5 25 16.5 32" fill="none" stroke="#063c06" stroke-width="6.4"/>'
+            '<path d="M16.5 -2 C16.5 5 15.6 10 16.5 15 C17.4 20 16.5 25 16.5 32" fill="none" stroke="#10d810" stroke-width="3.8"/>'
+            '<path d="M16.0 -2 C16.0 5 15.1 10 16.0 15 C16.9 20 16.0 25 16.0 32" fill="none" stroke="#80ff78" stroke-width="1.1" opacity="0.65"/>',
         )
     )
     parts.append(cell(7, brick_tile()))
