@@ -663,7 +663,12 @@ def build_tilemap(game_num: int) -> str:
         '<path d="M13.5 22 H23.5 L22 25 L21 22.5 L16.5 22.5 L15 25 Z" fill="#ffffff"/>',
     ]
     for idx, body in enumerate(devil_frames):
-        parts.append(cell(65 + idx, body))
+        parts.append(
+            cell(
+                65 + idx,
+                f'<g transform="translate(16.5,15) scale(1.38,1.15) translate(-16.5,-16)">{body}</g>',
+            )
+        )
 
     # Row 5: Crackling electric energy orbs (73..80, no heavy outer black border!), arrows (81..82), hub diamonds (83..84)
     for idx, t in enumerate(range(73, 81)):
