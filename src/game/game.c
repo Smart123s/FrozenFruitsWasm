@@ -219,7 +219,7 @@ static void load(int r, int sx, int sy) {
       sy = r == 1 ? 17 : r == 2 ? 17 : r == 3 ? 12 : 17;
     }
     spawn(sx, sy, 1);
-    if (r <= 3)
+    if (r <= 3 && !pass(get(sx, sy)))
       put(sx, sy, 83);
     for (int i = 0; i < 35; i++) {
       int tx = tubex[i] - 1, ty = tubey[i] - 1;

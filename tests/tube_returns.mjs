@@ -133,7 +133,8 @@ try {
     const h = n < 12 ? 1 : n < 22 ? 2 : 3,
       tx = xs[n] - 1,
       ty = ys[n] - 1,
-      off = (order[n + 4] - 1) * 481;
+      off = (order[n + 4] - 1) * 481,
+      floorTile = data[(h - 1) * 481 + (ty + 1) * 24 + tx];
     buf.set(data);
     solved.fill(0);
     assert.equal(data[(h - 1) * 481 + ty * 24 + tx], 101);
@@ -166,6 +167,7 @@ try {
     tick(300, 4);
     assert.equal(c.get_room(), h);
     assert.equal(c.get_map(ty * 24 + tx), 102);
+    assert.equal(c.get_map((ty + 1) * 24 + tx), floorTile);
     assert.equal(c.get_x(), tx * 33 + 10);
     assert.equal(c.get_y(), (ty + 1) * 30 + 9);
     assert.equal(c.get_waiting(), 3);
@@ -184,6 +186,7 @@ try {
     assert.equal(c.get_room(), n + 5);
     c.leave_room();
     assert.equal(c.get_room(), h);
+    assert.equal(c.get_map((ty + 1) * 24 + tx), floorTile);
     assert.equal(c.get_x(), tx * 33 + 10);
     assert.equal(c.get_y(), (ty + 1) * 30 + 9);
     assert.equal(c.get_stars(), 0);
@@ -202,6 +205,7 @@ try {
     tick(300, 4);
     assert.equal(c.get_room(), h);
     assert.equal(c.get_map(ty * 24 + tx), 102);
+    assert.equal(c.get_map((ty + 1) * 24 + tx), floorTile);
     assert.equal(c.get_x(), tx * 33 + 10);
     assert.equal(c.get_y(), (ty + 1) * 30 + 9);
     assert.equal(c.get_waiting(), 3);
@@ -210,6 +214,7 @@ try {
     assert.equal(c.get_room(), n + 5);
     c.leave_room();
     assert.equal(c.get_room(), h);
+    assert.equal(c.get_map((ty + 1) * 24 + tx), floorTile);
     assert.equal(c.get_x(), tx * 33 + 10);
     assert.equal(c.get_y(), (ty + 1) * 30 + 9);
     assert.equal(c.get_stars(), 0);
@@ -225,6 +230,7 @@ try {
     tick(300, 4);
     assert.equal(c.get_room(), h);
     assert.equal(c.get_map(ty * 24 + tx), 101);
+    assert.equal(c.get_map((ty + 1) * 24 + tx), floorTile);
     assert.equal(c.get_x(), tx * 33 + 10);
     assert.equal(c.get_y(), (ty + 1) * 30 + 9);
   }
